@@ -65,7 +65,9 @@ include(cmake/Sources.cmake)
 
 include(cmake/Resources.cmake)
 
-if(WIN32 OR APPLE)
+if(APPLE)
+    set(OPENNOW_EXECUTABLE_NAME "ValkyrPlay")
+elseif(WIN32)
     set(OPENNOW_EXECUTABLE_NAME "OpenNOW")
 else()
     set(OPENNOW_EXECUTABLE_NAME "opennow-qt")
@@ -74,8 +76,8 @@ set_target_properties(opennow-qt PROPERTIES
     OUTPUT_NAME "${OPENNOW_EXECUTABLE_NAME}"
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
-    MACOSX_BUNDLE_BUNDLE_NAME "OpenNOW"
-    MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.opencloudgaming.OpenNOW"
+    MACOSX_BUNDLE_BUNDLE_NAME "Valkyr Play"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.isaidj.ValkyrPlay"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${OPENNOW_NUMERIC_VERSION}"
     MACOSX_BUNDLE_BUNDLE_VERSION "${OPENNOW_NUMERIC_VERSION}"
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/Info.plist.in"

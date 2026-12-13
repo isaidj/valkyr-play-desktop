@@ -113,6 +113,7 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
     QElapsedTimer startupTimer;
     startupTimer.start();
     QGuiApplication::setApplicationName(u"OpenNOW"_s);
+    QGuiApplication::setApplicationDisplayName(u"Valkyr Play"_s);
     QGuiApplication::setOrganizationName(u"OpenCloudGaming"_s);
     QGuiApplication::setOrganizationDomain(u"opennow.app"_s);
     QGuiApplication::setApplicationVersion(QString::fromLatin1(OPENNOW_VERSION));
