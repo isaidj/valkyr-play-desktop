@@ -99,6 +99,18 @@ jobs:
             -DOPENNOW_MACOS_ADHOC_SIGN=ON \
             -DOPENNOW_BUILD_VERSION="$OPENNOW_BUILD_VERSION" \
             -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/SDL-install"
+          python3 - build/opennow-qt-release <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          patched = 0
+          for p in root.rglob("link.txt"):
+              t = p.read_text(encoding="utf-8", errors="ignore")
+              n = t.replace("-framework AGL", "")
+              if n != t:
+                  p.write_text(n, encoding="utf-8")
+                  patched += 1
+          print(f"Stripped -framework AGL from {patched} link.txt files")
+          PY
           cmake --build build/opennow-qt-release --parallel 4
 
       - name: Package Valkyr Play DMG
