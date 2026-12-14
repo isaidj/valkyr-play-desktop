@@ -13,6 +13,16 @@ ApplicationWindow {
         // Re-evaluates when the window moves to another screen.
         value: (window.screen, FrameGenerationBenchmark.displayRefreshRate(window))
     }
+    Binding {
+        target: typeof StreamPresentation !== "undefined" ? StreamPresentation : null
+        property: "vsyncMode"
+        value: String(ShellStore.settings.vsyncMode || "adaptive")
+    }
+    Binding {
+        target: typeof StreamPresentation !== "undefined" ? StreamPresentation : null
+        property: "targetFps"
+        value: Number(ShellStore.settings.fps || 0)
+    }
     width: 1600
     height: 900
     minimumWidth: 960
@@ -20,7 +30,7 @@ ApplicationWindow {
     visible: true
     visibility: ApplicationWindow.Windowed
     color: "black"
-    title: qsTr("OpenNOW")
+    title: qsTr("Valkyr Play")
     WindowTheme {
         id: windowTheme
         targetWindow: window

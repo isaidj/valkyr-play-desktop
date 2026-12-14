@@ -142,6 +142,60 @@ private slots:
         }
     }
 
+    void adaptiveVsyncDropsOnLateFramesAndRestoresAfterCleanHold()
+    {
+        QCOMPARE(parseStreamVsyncMode("adaptive"), StreamVsyncMode::Adaptive);
+        QCOMPARE(parseStreamVsyncMode("on"), StreamVsyncMode::On);
+        QCOMPARE(parseStreamVsyncMode("off"), StreamVsyncMode::Off);
+        QCOMPARE(parseStreamVsyncMode("unknown"), StreamVsyncMode::Adaptive);
+
+        const std::uint64_t period120 = computeTargetFramePeriodNs(120, 60.0);
+        QVERIFY(period120 >= 8'300'000ull && period120 <= 8'350'000ull);
+        const std::uint64_t fallbackPeriod = computeTargetFramePeriodNs(0, 120.0);
+        QCOMPARE(fallbackPeriod, period120);
+
+        AdaptiveVsyncController controller;
+        QVERIFY(!controller.resolveNoVsync(StreamVsyncMode::Adaptive, true, false, false));
+        QVERIFY(controller.resolveNoVsync(StreamVsyncMode::Off, true, false, false));
+        QVERIFY(!controller.resolveNoVsync(StreamVsyncMode::On, true, false, false));
+        QVERIFY(controller.resolveNoVsync(StreamVsyncMode::On, true, true, false));
+        QVERIFY(!controller.resolveNoVsync(StreamVsyncMode::Off, false, false, false));
+
+        // Steady 120 FPS stays VSync-on.
+        std::uint64_t now = 1'000'000'000ull;
+        QVERIFY(!controller.observeSwap(now, period120));
+        for (int i = 0; i < 10; ++i) {
+            now += period120;
+            QVERIFY(!controller.observeSwap(now, period120));
+        }
+
+        // Single mild slip stays VSync-on, second consecutive slip drops VSync.
+        now += (period120 * 135) / 100;
+        QVERIFY(!controller.observeSwap(now, period120));
+        now += (period120 * 135) / 100;
+        QVERIFY(controller.observeSwap(now, period120));
+        QVERIFY(controller.resolveNoVsync(StreamVsyncMode::Adaptive, true, false, false));
+
+        // Clean frames during cooldown keep VSync off until hold expires (1.5s).
+        for (int i = 0; i < 100; ++i) {
+            now += period120;
+            QVERIFY(controller.observeSwap(now, period120));
+        }
+        // After > 1.5s of clean frames (100 + 100 = ~1.67s), VSync smoothly restores.
+        for (int i = 0; i < 100; ++i) {
+            now += period120;
+            controller.observeSwap(now, period120);
+        }
+        QVERIFY(!controller.adaptiveNoVsync());
+
+        // Severe double-VBlank stall (>1.75x) drops VSync immediately on a single frame.
+        now += period120 * 2;
+        QVERIFY(controller.observeSwap(now, period120));
+
+        controller.reset();
+        QVERIFY(!controller.adaptiveNoVsync());
+    }
+
 private:
     struct FakeSwapChain {
         int currentFlags = 9;

@@ -109,6 +109,10 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
     if (!qEnvironmentVariableIsSet("QT_QPA_UPDATE_IDLE_TIME"))
         qputenv("QT_QPA_UPDATE_IDLE_TIME", "0");
 #endif
+#ifdef Q_OS_MACOS
+    if (!qEnvironmentVariableIsSet("QT_QPA_UPDATE_IDLE_TIME"))
+        qputenv("QT_QPA_UPDATE_IDLE_TIME", "0");
+#endif
     qputenv("QT_TLS_BACKEND", "schannel");
     QElapsedTimer startupTimer;
     startupTimer.start();
@@ -382,6 +386,8 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
 #ifdef OPENNOW_EMBEDDED_STREAMER
     engine.rootContext()->setContextProperty(u"NativeStreamRuntime"_s,
                                              &nativeStreamRuntime);
+    engine.rootContext()->setContextProperty(u"StreamPresentation"_s,
+                                             &streamPresentation);
 #endif
     engine.rootContext()->setContextProperty(
         u"LaunchModeOverride"_s,

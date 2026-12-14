@@ -246,15 +246,27 @@ FocusScope {
                 title: qsTr("Stats overlay")
                 toggleVisible: true
                 checked: Boolean(ShellStore.settings.showNativeStreamerStats)
-                KeyNavigation.up: bitrateRow; KeyNavigation.down: syncRow
+                KeyNavigation.up: bitrateRow; KeyNavigation.down: vsyncRow
                 onTriggered: ShellStore.setSetting("showNativeStreamerStats", !checked)
+            }
+            QuickRow {
+                id: vsyncRow
+                title: qsTr("VSync")
+                readonly property string mode: String(ShellStore.settings.vsyncMode || "adaptive")
+                value: mode === "on" ? qsTr("On") : mode === "off" ? qsTr("Off") : qsTr("Adaptive")
+                KeyNavigation.up: statsRow; KeyNavigation.down: syncRow
+                onTriggered: {
+                    const order = ["adaptive", "on", "off"]
+                    const next = order[(order.indexOf(mode) + 1) % order.length]
+                    ShellStore.setSetting("vsyncMode", next)
+                }
             }
             QuickRow {
                 id: syncRow
                 title: qsTr("Cloud G-Sync")
                 toggleVisible: true
                 checked: Boolean(ShellStore.settings.enableCloudGsync)
-                KeyNavigation.up: statsRow; KeyNavigation.down: micRow
+                KeyNavigation.up: vsyncRow; KeyNavigation.down: micRow
                 onTriggered: ShellStore.setSetting("enableCloudGsync", !checked)
             }
             QuickRow {

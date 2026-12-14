@@ -254,9 +254,37 @@ Column {
         width: parent.width; paperStyle: true
         DesktopSettingsSection { text: qsTr("LATENCY") }
         DesktopSettingsRow {
+            objectName: "vsyncModeRow"
+            width: parent.width; paperStyle: true; glyph: "speed"; title: qsTr("VSync")
+            description: qsTr("Adaptive matches GeForce NOW: keeps tear-free pacing when steady and releases VSync on late frames to eliminate micro-stutter at 120 FPS. Off minimizes latency.")
+            DesktopSettingsSegmented {
+                objectName: "vsyncModeSelector"
+                readonly property string current: String(page.settingsScreen.valueSetting("vsyncMode", "adaptive"))
+                options: [
+                    {label: qsTr("Adaptive"), value: "adaptive"},
+                    {label: qsTr("On"), value: "on"},
+                    {label: qsTr("Off"), value: "off"}
+                ]
+                optionWidth: 84
+                selectedIndex: Math.max(0, options.findIndex(item => item.value === current))
+                onSelected: (index, item) => page.settingsScreen.setSetting("vsyncMode", item.value)
+            }
+        }
+        DesktopSettingsRow {
             width: parent.width; paperStyle: true; glyph: "bolt"; title: qsTr("Reflex low latency")
-            description: qsTr("When the game supports it"); showDivider: false
+            description: qsTr("When the game supports it")
             DesktopSettingsToggle { checked: page.settingsScreen.boolSetting("enableCloudGsync",false); onValueChangedByUser: value => page.settingsScreen.setSetting("enableCloudGsync",value) }
+        }
+        DesktopSettingsRow {
+            objectName: "streamL4sRow"
+            width: parent.width; paperStyle: true; glyph: "wave"; title: qsTr("L4S low-latency network")
+            description: qsTr("Request scalable low-latency congestion control when supported by your ISP and GeForce NOW server. Applies to new sessions.")
+            showDivider: false
+            DesktopSettingsToggle {
+                objectName: "streamL4sToggle"
+                checked: page.settingsScreen.boolSetting("enableL4S", true)
+                onValueChangedByUser: value => page.settingsScreen.setSetting("enableL4S", value)
+            }
         }
     }
     DesktopSettingsPanel {

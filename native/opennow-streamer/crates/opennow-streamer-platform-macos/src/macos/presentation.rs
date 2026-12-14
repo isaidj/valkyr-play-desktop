@@ -107,11 +107,12 @@ impl PresenterHandle {
                         if !display_clock.wait_next(&mut tick) {
                             break;
                         }
-                        // Prime one complete measured decode burst before starting scanout.
-                        if !primed && worker_queue.len() < 8 {
+                        // Start presenting on the first decoded frame and drop stale backlog if
+                        // network bursts push more than 2 frames ahead of scanout.
+                        if !primed && worker_queue.is_empty() {
                             continue;
                         }
-                        let frame = match worker_queue.pop_now() {
+                        let mut frame = match worker_queue.pop_now() {
                             TryPopResult::Value(frame) => frame,
                             TryPopResult::Empty => {
                                 worker_counters
@@ -121,6 +122,17 @@ impl PresenterHandle {
                             }
                             TryPopResult::Closed => break,
                         };
+                        while worker_queue.len() > 1 {
+                            match worker_queue.pop_now() {
+                                TryPopResult::Value(newer) => {
+                                    worker_counters
+                                        .video_frames_dropped
+                                        .fetch_add(1, Ordering::Relaxed);
+                                    frame = newer;
+                                }
+                                TryPopResult::Empty | TryPopResult::Closed => break,
+                            }
+                        }
                         primed = true;
                         if !visible.load(Ordering::Acquire) {
                             worker_counters

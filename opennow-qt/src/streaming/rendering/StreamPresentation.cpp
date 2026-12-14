@@ -1,11 +1,15 @@
 #include "streaming/rendering/StreamPresentation.h"
 #include "streaming/rendering/StreamPresentationPolicy.h"
 #include "streaming/NativeStreamRuntime.h"
+#if defined(Q_OS_MACOS)
+#include "streaming/rendering/MetalHdrOutput.h"
+#endif
 
 #include <QEvent>
 #include <QPointer>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QSGRendererInterface>
 #include <atomic>
 #include <chrono>
 #include <optional>
@@ -17,7 +21,32 @@
 #include <private/qrhid3d11_p.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
+#elif defined(Q_OS_MACOS)
+#include <private/qquickwindow_p.h>
+#include <rhi/qrhi.h>
 #endif
+
+namespace {
+const char *vsyncModeName(StreamVsyncMode mode)
+{
+    switch (mode) {
+    case StreamVsyncMode::On:
+        return "on";
+    case StreamVsyncMode::Off:
+        return "off";
+    case StreamVsyncMode::Adaptive:
+        return "adaptive";
+    }
+    return "adaptive";
+}
+
+std::uint64_t steadyClockNs()
+{
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+}
 
 struct StreamPresentation::State
 {
@@ -26,6 +55,28 @@ struct StreamPresentation::State
     std::atomic<unsigned> windowState{0};
     std::atomic<std::uintptr_t> monitor{0};
     std::atomic<bool> probeRequested{true};
+    std::atomic<int> vsyncMode{int(StreamVsyncMode::Adaptive)};
+    std::atomic<int> targetFps{60};
+    std::atomic<double> screenRefreshHz{60.0};
+    std::atomic<bool> lastStreaming{false};
+    AdaptiveVsyncController adaptiveVsync;
+
+#if defined(Q_OS_MACOS)
+    QRhiSwapChain *metalSwapChain = nullptr;
+    std::uint64_t metalGeneration = 0;
+    std::optional<bool> appliedMetalDisplaySync;
+    std::optional<bool> appliedMetalOpaque;
+
+    void resetMetal()
+    {
+        metalSwapChain = nullptr;
+        metalGeneration = 0;
+        appliedMetalDisplaySync.reset();
+        appliedMetalOpaque.reset();
+        adaptiveVsync.reset();
+        probeRequested.store(true);
+    }
+#endif
 
 #ifdef OPENNOW_WINDOWS_PRESENTATION
     using Clock = std::chrono::steady_clock;
@@ -238,6 +289,35 @@ StreamPresentation::StreamPresentation(NativeStreamRuntime *runtime, QObject *pa
 
 StreamPresentation::~StreamPresentation() = default;
 
+QString StreamPresentation::vsyncMode() const
+{
+    const auto mode = static_cast<StreamVsyncMode>(d->vsyncMode.load(std::memory_order_relaxed));
+    return QString::fromLatin1(vsyncModeName(mode));
+}
+
+void StreamPresentation::setVsyncMode(const QString &mode)
+{
+    const auto utf8 = mode.trimmed().toLower().toUtf8();
+    const auto parsed = parseStreamVsyncMode(std::string_view(utf8.constData(), std::size_t(utf8.size())));
+    const int previous = d->vsyncMode.exchange(int(parsed), std::memory_order_relaxed);
+    if (previous == int(parsed)) return;
+    d->probeRequested.store(true);
+    emit vsyncModeChanged();
+    if (d->window) d->window->update();
+}
+
+int StreamPresentation::targetFps() const
+{
+    return d->targetFps.load(std::memory_order_relaxed);
+}
+
+void StreamPresentation::setTargetFps(int fps)
+{
+    const int clamped = fps <= 0 ? 0 : std::clamp(fps, 30, 360);
+    if (d->targetFps.exchange(clamped, std::memory_order_relaxed) == clamped) return;
+    emit targetFpsChanged();
+}
+
 void StreamPresentation::attach(QQuickWindow *window)
 {
     if (!window || d->window) return;
@@ -253,11 +333,15 @@ void StreamPresentation::attach(QQuickWindow *window)
     connect(window, &QWindow::heightChanged, this, changed);
     connect(window, &QQuickWindow::beforeFrameBegin, this,
         &StreamPresentation::updateOutput, Qt::DirectConnection);
+    connect(window, &QQuickWindow::frameSwapped, this,
+        &StreamPresentation::onFrameSwapped, Qt::DirectConnection);
     connect(window, &QQuickWindow::sceneGraphInvalidated, this, [this] {
 #ifdef OPENNOW_WINDOWS_PRESENTATION
         auto *current = d->window && d->window->rendererInterface()->graphicsApi() == QSGRendererInterface::Direct3D11
             ? QQuickWindowPrivate::get(d->window)->swapchain : nullptr;
         d->reset(current);
+#elif defined(Q_OS_MACOS)
+        d->resetMetal();
 #endif
     }, Qt::DirectConnection);
     snapshotWindow();
@@ -278,6 +362,8 @@ void StreamPresentation::snapshotWindow()
     const unsigned snapshot = (d->window->isActive() ? 1u : 0u)
         | (d->window->isExposed() && d->window->isVisible() ? 2u : 0u)
         | (d->window->visibility() == QWindow::FullScreen ? 4u : 0u);
+    if (const auto *screen = d->window->screen(); screen && screen->refreshRate() > 0.0)
+        d->screenRefreshHz.store(screen->refreshRate(), std::memory_order_relaxed);
 #ifdef OPENNOW_WINDOWS_PRESENTATION
     const auto monitor = d->window->handle()
         ? MonitorFromWindow(reinterpret_cast<HWND>(d->window->winId()), MONITOR_DEFAULTTONULL) : nullptr;
@@ -288,9 +374,60 @@ void StreamPresentation::snapshotWindow()
     d->window->update();
 }
 
+void StreamPresentation::onFrameSwapped()
+{
+    if (!d->lastStreaming.load(std::memory_order_acquire)) return;
+    const auto mode = static_cast<StreamVsyncMode>(d->vsyncMode.load(std::memory_order_relaxed));
+    if (mode != StreamVsyncMode::Adaptive) return;
+    const auto targetPeriodNs = computeTargetFramePeriodNs(
+        d->targetFps.load(std::memory_order_relaxed),
+        d->screenRefreshHz.load(std::memory_order_relaxed));
+    d->adaptiveVsync.observeSwap(steadyClockNs(), targetPeriodNs);
+}
+
 void StreamPresentation::updateOutput()
 {
-#ifdef OPENNOW_WINDOWS_PRESENTATION
+#if defined(Q_OS_MACOS)
+    if (!d->window || !d->runtime
+            || d->window->rendererInterface()->graphicsApi() != QSGRendererInterface::Metal) return;
+    auto *wd = QQuickWindowPrivate::get(d->window);
+    auto *sc = wd->swapchain;
+    if (!sc || !wd->rhi || !wd->hasActiveSwapchain || !wd->hasRenderableSwapchain) return;
+
+    const auto config = d->runtime->presentationConfig();
+    const bool streaming = config.active && d->runtime->presentationAllowed();
+    d->lastStreaming.store(streaming, std::memory_order_release);
+
+    if (d->metalSwapChain != sc) {
+        d->metalSwapChain = sc;
+        d->appliedMetalDisplaySync.reset();
+        d->appliedMetalOpaque.reset();
+        d->probeRequested.store(true);
+    }
+    if (!streaming || d->metalGeneration != config.generation) {
+        d->metalGeneration = config.generation;
+        d->adaptiveVsync.reset();
+    }
+
+    const auto mode = static_cast<StreamVsyncMode>(d->vsyncMode.load(std::memory_order_relaxed));
+    const bool noVsync = d->adaptiveVsync.resolveNoVsync(mode, streaming, false, false);
+    const bool wantDisplaySync = !noVsync;
+    const bool wantOpaque = streaming;
+    const bool forcedProbe = d->probeRequested.exchange(false);
+    if (forcedProbe || d->appliedMetalDisplaySync != wantDisplaySync || d->appliedMetalOpaque != wantOpaque) {
+        if (configureMetalPresentation(d->window, sc->proxyData(),
+                MetalPresentationConfig{wantDisplaySync, wantOpaque, 3})) {
+            const bool stateChanged = d->appliedMetalDisplaySync != wantDisplaySync
+                || d->appliedMetalOpaque != wantOpaque;
+            d->appliedMetalDisplaySync = wantDisplaySync;
+            d->appliedMetalOpaque = wantOpaque;
+            if (stateChanged) {
+                qInfo("Stream presentation (Metal): mode=%s displaySync=%s opaque=%d drawables=3.",
+                    vsyncModeName(mode), wantDisplaySync ? "on" : "off", int(wantOpaque));
+            }
+        }
+    }
+#elif defined(OPENNOW_WINDOWS_PRESENTATION)
     if (!d->window || !d->runtime
             || d->window->rendererInterface()->graphicsApi() != QSGRendererInterface::Direct3D11) return;
     auto *wd = QQuickWindowPrivate::get(d->window);
@@ -310,6 +447,7 @@ void StreamPresentation::updateOutput()
     }
     const auto config = d->runtime->presentationConfig();
     const bool streaming = config.active && d->runtime->presentationAllowed();
+    d->lastStreaming.store(streaming, std::memory_order_release);
     if (d->generation != config.generation) {
         d->generation = config.generation;
         d->vrrFailed = false;
@@ -345,8 +483,12 @@ void StreamPresentation::updateOutput()
     } else {
         d->reportedEligibility.reset();
     }
+    const auto vsyncPref = static_cast<StreamVsyncMode>(d->vsyncMode.load(std::memory_order_relaxed));
     bool noVsync = streamPresentationNoVsync(mode, d->baselineNoVsync);
-    if (mode == StreamPresentationMode::Vrr && !d->limitDevice()) {
+    if (streaming && vsyncPref == StreamVsyncMode::Off && d->tearingSupported && !d->vrrFailed) {
+        noVsync = true;
+    }
+    if ((mode == StreamPresentationMode::Vrr || (streaming && noVsync)) && !d->limitDevice()) {
         d->vrrFailed = true;
         noVsync = false;
         qWarning("Cloud G-Sync requires a bounded DXGI device queue; retaining VSync.");

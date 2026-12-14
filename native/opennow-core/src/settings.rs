@@ -478,6 +478,12 @@ impl SettingsStore {
             &["auto", "on", "off"],
             "auto",
         );
+        normalize_choice(
+            &mut self.values,
+            "vsyncMode",
+            &["adaptive", "on", "off"],
+            "adaptive",
+        );
         self.values.insert(
             "allianceWebrtcCompatibility".to_owned(),
             json!(self.values["webrtcCompatibilityMode"] == "on"),
@@ -1458,7 +1464,8 @@ fn defaults() -> Map<String, Value> {
         "showSessionReport":true, "showSessionTimeRemainingInStatsOverlay":false,
         "sessionClockShowEveryMinutes":60, "sessionClockShowDurationSeconds":30,
         "windowX":null, "windowY":null, "windowWidth":1400, "windowHeight":900, "keyboardLayout":"en-US",
-        "gameLanguage":"en_US", "enablePersistingInGameSettings":true, "enableL4S":false,
+        "gameLanguage":"en_US", "enablePersistingInGameSettings":true, "enableL4S":true,
+        "vsyncMode":"adaptive",
         "identifyAsSteamDeck":false, "steamBigPictureMode":false,
         "enableCloudGsync":false, "discordRichPresence":false,
         "autoCheckForUpdates":true, "autoDownloadUpdates":false,
@@ -4114,5 +4121,21 @@ mod tests {
         assert_eq!(store.all()["codec"], json!("h264"));
         assert_eq!(store.all()["fallbackCodec"], json!("h264"));
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn vsync_mode_and_l4s_defaults_and_normalization() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = SettingsStore::load(Some(directory.path().to_owned())).unwrap();
+        assert_eq!(store.all()["vsyncMode"], json!("adaptive"));
+        assert_eq!(store.all()["enableL4S"], json!(true));
+        for valid in ["on", "off", "adaptive"] {
+            store.set("vsyncMode", json!(valid)).unwrap();
+            assert_eq!(store.all()["vsyncMode"], json!(valid));
+        }
+        store.set("vsyncMode", json!("invalid")).unwrap();
+        assert_eq!(store.all()["vsyncMode"], json!("adaptive"));
+        let reloaded = SettingsStore::load(Some(directory.path().to_owned())).unwrap();
+        assert_eq!(reloaded.all()["vsyncMode"], json!("adaptive"));
     }
 }

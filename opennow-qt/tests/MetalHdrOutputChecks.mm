@@ -28,5 +28,17 @@ void verifyMetalSdrLayerRecovery()
         CGColorSpaceRelease(hdrSpace);
         CGColorSpaceRelease(sdrSpace);
         QVERIFY(!resetMetalSdrOutput(nullptr, {}));
+
+        QVERIFY(configureMetalPresentation(nullptr, proxy, {false, true, 3}));
+        QVERIFY(!layer.displaySyncEnabled);
+        QVERIFY(layer.opaque);
+        QCOMPARE(layer.maximumDrawableCount, NSUInteger(3));
+        QVERIFY(!layer.presentsWithTransaction);
+        QVERIFY(layer.allowsNextDrawableTimeout);
+
+        QVERIFY(configureMetalPresentation(nullptr, proxy, {true, false, 3}));
+        QVERIFY(layer.displaySyncEnabled);
+        QVERIFY(!layer.opaque);
+        QVERIFY(!configureMetalPresentation(nullptr, {}, {true, false, 3}));
     }
 }

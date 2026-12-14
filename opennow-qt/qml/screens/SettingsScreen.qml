@@ -250,6 +250,7 @@ FocusScope {
                         values:values, labels:values.map(String), control:"slider", sliderPercent:value / setting.maximum,
                         info:settings.upscaling !== (Qt.platform.os === "osx" ? "metalfx" : "fsr1")}
                 }),
+                choice(qsTr("VSync"), qsTr("Adaptive matches GeForce NOW to eliminate 120 FPS micro-stutter; Off minimizes latency"), "vsyncMode", ["adaptive", "on", "off"], [qsTr("Adaptive"), qsTr("On"), qsTr("Off")], "segments"),
                 toggle("Cloud G-Sync", "Variable refresh on G-Sync and FreeSync displays", "enableCloudGsync"),
                 toggle(qsTr("Stats overlay on launch"), qsTr("Show stream statistics when a session starts"), "showStatsOnLaunch"),
                 choice("Stats overlay position", "FPS, RTT, loss and bitrate readout", "statsOverlayPosition", ["top-right","top-left","bottom-right","bottom-left"], ["Top-right","Top-left","Bottom-right","Bottom-left"])
