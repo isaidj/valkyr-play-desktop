@@ -1,4 +1,6 @@
 mod audio_playout;
+mod duo_arbiter;
+pub mod duo_tap;
 mod embedded_input;
 mod graphics;
 mod h264;
@@ -24,6 +26,11 @@ mod windows_graphics;
 #[cfg(target_os = "windows")]
 mod windows_raw_input;
 
+pub use duo_arbiter::{
+    DUO_GUEST_WATCHDOG_TIMEOUT, DuoGamepadState, DuoInputArbiter, DuoMode, DuoTurn,
+    fuse_copilot_gamepads, fuse_stick_pair, is_dangerous_guest_key,
+};
+pub use duo_tap::{DuoEncodedFrame, DuoMediaSubscription};
 pub use embedded_input::{EmbeddedInputCapture, EmbeddedLocalAction};
 pub use graphics::{
     GraphicsApi, GraphicsColorSpace, GraphicsContext, GraphicsContextLease, GraphicsFrame,

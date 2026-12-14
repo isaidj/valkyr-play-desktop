@@ -14,7 +14,8 @@ FocusScope {
     property bool notificationsEnabled: false
     property bool connectionNotificationsEnabled: true
     focus: visible && inputBlocking
-    readonly property bool present: menuView.present || exitView.present || statsVisible || notificationsEnabled
+    readonly property var duoController: typeof ValkyrDuo !== "undefined" ? ValkyrDuo : null
+    readonly property bool present: menuView.present || exitView.present || statsVisible || notificationsEnabled || Boolean(duoController && duoController.active)
 
     readonly property bool menuVisible: overlay === "desktop-stream-menu"
     readonly property bool exitVisible: overlay === "desktop-stream-exit-confirm"
@@ -40,6 +41,12 @@ FocusScope {
         const summary = root.copyStatsSummary()
         if (AppController.writeClipboardText(summary))
             ShellStore.accessibilityMessage = summary
+    }
+
+    DesktopValkyrDuoOverlay {
+        id: duoOverlay
+        anchors.fill: parent
+        z: 5
     }
 
     DesktopInStreamMenu {
@@ -104,6 +111,10 @@ FocusScope {
         if (!root.exitVisible && event.key === Qt.Key_Q
                 && modifiers === (Qt.ControlModifier | Qt.ShiftModifier)) {
             ShellStore.requestStreamExitConfirmation()
+            event.accepted = true
+        } else if (root.duoController && root.duoController.active && event.key === Qt.Key_R
+                && modifiers === (Qt.ControlModifier | Qt.ShiftModifier)) {
+            root.duoController.reclaimControl()
             event.accepted = true
         }
     }

@@ -1,0 +1,1989 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090B11" />
+  <title>Valkyr Duo — Juega en Pareja | Valkyr Play</title>
+  <style>
+:root {
+  --bg: #090b11;
+  --surface: rgba(17, 21, 34, 0.88);
+  --surface-strong: rgba(20, 25, 42, 0.96);
+  --border: rgba(255, 255, 255, 0.11);
+  --text: #f5f7ff;
+  --text-muted: #98a2bd;
+  --crimson: #ff3b5c;
+  --violet: #8b5cf6;
+  --cyan: #38bdf8;
+  --emerald: #10b981;
+  --amber: #f59e0b;
+  --xbox-a: #22c55e;
+  --xbox-b: #ef4444;
+  --xbox-x: #3b82f6;
+  --xbox-y: #eab308;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ==================== JOIN SCREEN ==================== */
+.join-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.join-bg-glow {
+  position: fixed;
+  inset: -20%;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(255, 59, 92, 0.19), transparent 45%),
+    radial-gradient(circle at 82% 78%, rgba(139, 92, 246, 0.22), transparent 48%),
+    radial-gradient(circle at 50% 100%, rgba(56, 189, 248, 0.12), transparent 55%);
+  pointer-events: none;
+}
+
+.join-card {
+  position: relative;
+  width: min(440px, 100%);
+  background: var(--surface-strong);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  padding: 28px 26px 22px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(22px);
+}
+
+.brand-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.brand-kicker {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: var(--crimson);
+}
+
+.brand-header h1 {
+  margin: 2px 0 0;
+  font-size: 26px;
+  line-height: 1.1;
+  font-weight: 800;
+}
+
+.join-subtitle {
+  margin: 0 0 20px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.join-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field span {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.field input {
+  width: 100%;
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(9, 11, 17, 0.8);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+#roomCodeInput {
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  font-size: 20px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.field input:focus {
+  border-color: var(--crimson);
+  box-shadow: 0 0 0 3px rgba(255, 59, 92, 0.22);
+}
+
+.toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.toggle-row input {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--crimson);
+}
+
+.toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.toggle-copy strong {
+  font-size: 14px;
+}
+
+.toggle-copy small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.btn-primary {
+  width: 100%;
+  padding: 14px 18px;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--crimson), var(--violet));
+  color: #fff;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(255, 59, 92, 0.35);
+  transition: transform 0.12s, filter 0.12s;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.btn-primary:active {
+  transform: scale(0.985);
+}
+
+.join-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fecaca;
+  font-size: 13px;
+}
+
+.join-features {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.feature-chip {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gamepad-status-bar {
+  margin-top: 16px;
+  text-align: center;
+}
+
+.pill-muted {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.pill-connected {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+/* ==================== SESSION SCREEN ==================== */
+.session-screen, .video-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#streamVideo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  display: block;
+}
+
+.video-stage.laser-active {
+  cursor: crosshair;
+}
+
+.controller-only-backdrop,
+.waiting-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 50% 40%, rgba(139, 92, 246, 0.16), transparent 60%),
+    rgba(9, 11, 17, 0.94);
+  z-index: 5;
+}
+
+.co-card {
+  max-width: 440px;
+  padding: 28px;
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.co-icon {
+  font-size: 46px;
+  margin-bottom: 10px;
+}
+
+.co-live-pad {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--cyan);
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.15);
+  border-top-color: var(--crimson);
+  animation: spin 0.9s linear infinite;
+  margin-bottom: 14px;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.unmute-banner {
+  position: absolute;
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 12px 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 59, 92, 0.94);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 14px 36px rgba(255, 59, 92, 0.45);
+}
+
+/* ==================== TOP HUD ==================== */
+.duo-top-hud {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.hud-left, .hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: auto;
+}
+
+.turn-pill, .stats-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border);
+  background: rgba(12, 16, 28, 0.78);
+}
+
+.turn-pill .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.turn-pill.state-active {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #d1fae5;
+}
+.turn-pill.state-active .dot {
+  background: var(--emerald);
+  box-shadow: 0 0 10px var(--emerald);
+}
+
+.turn-pill.state-copilot {
+  background: rgba(139, 92, 246, 0.28);
+  border-color: rgba(139, 92, 246, 0.6);
+  color: #ede9fe;
+}
+.turn-pill.state-copilot .dot {
+  background: var(--violet);
+  box-shadow: 0 0 10px var(--violet);
+}
+
+.turn-pill.state-p2 {
+  background: rgba(56, 189, 248, 0.25);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}
+.turn-pill.state-p2 .dot {
+  background: var(--cyan);
+  box-shadow: 0 0 10px var(--cyan);
+}
+
+.stats-pill {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-pill .sep {
+  opacity: 0.45;
+}
+
+.hud-btn {
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(15, 20, 34, 0.8);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: background 0.12s, transform 0.1s, border-color 0.12s;
+}
+
+.hud-btn:hover {
+  background: rgba(30, 38, 62, 0.92);
+}
+
+.hud-btn:active {
+  transform: scale(0.95);
+}
+
+.hud-btn.active {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+}
+
+.hud-btn-request {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: rgba(245, 158, 11, 0.6);
+  color: #fef3c7;
+}
+
+.hud-btn-panic {
+  background: linear-gradient(135deg, #ef4444, #ff3b5c);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #fff;
+  box-shadow: 0 0 18px rgba(255, 59, 92, 0.5);
+  animation: panicPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes panicPulse {
+  0%, 100% { box-shadow: 0 0 12px rgba(255, 59, 92, 0.45); }
+  50% { box-shadow: 0 0 26px rgba(255, 59, 92, 0.85); }
+}
+
+.hud-btn-exit {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+/* ==================== LASER POINTER LAYER ==================== */
+.laser-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+  overflow: hidden;
+}
+
+.laser-ping {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.laser-ring {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 3px solid var(--ping-color, #38bdf8);
+  box-shadow: 0 0 18px var(--ping-color, #38bdf8);
+  animation: laserRipple 2.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.laser-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--ping-color, #38bdf8);
+  box-shadow: 0 0 12px var(--ping-color, #38bdf8);
+}
+
+.laser-label {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(9, 11, 17, 0.88);
+  border: 1px solid var(--ping-color, #38bdf8);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+@keyframes laserRipple {
+  0% { transform: scale(0.35); opacity: 1; }
+  70% { transform: scale(1.65); opacity: 0.7; }
+  100% { transform: scale(2.1); opacity: 0; }
+}
+
+/* ==================== TURN BANNER & TOAST ==================== */
+.turn-banner {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 12px 24px;
+  border-radius: 16px;
+  background: rgba(15, 20, 34, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  text-align: center;
+  backdrop-filter: blur(18px);
+}
+
+.toast {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: rgba(15, 20, 34, 0.94);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ==================== TOUCH GAMEPAD OVERLAY ==================== */
+.touch-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+}
+
+.t-btn {
+  pointer-events: auto;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  background: rgba(12, 16, 28, 0.56);
+  color: #fff;
+  font-weight: 800;
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  transition: transform 0.06s, background 0.06s;
+}
+
+.t-btn.pressed {
+  transform: scale(0.92);
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.touch-shoulders-left,
+.touch-shoulders-right {
+  position: absolute;
+  top: 66px;
+  display: flex;
+  gap: 8px;
+}
+.touch-shoulders-left { left: max(16px, env(safe-area-inset-left)); }
+.touch-shoulders-right { right: max(16px, env(safe-area-inset-right)); }
+
+.t-shoulder {
+  width: 64px;
+  height: 36px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+
+.touch-center-bar {
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+}
+
+.touch-thumbs {
+  position: absolute;
+  bottom: max(60px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+}
+
+.t-mini {
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.stick-zone {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  width: 152px;
+  height: 152px;
+  display: grid;
+  place-items: center;
+}
+
+.stick-zone-left {
+  left: max(22px, env(safe-area-inset-left));
+}
+
+.stick-zone-right {
+  right: max(186px, env(safe-area-inset-right));
+  width: 126px;
+  height: 126px;
+}
+
+.stick-base {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 20, 34, 0.35);
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.stick-knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.32);
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  transform: translate(0px, 0px);
+}
+
+.stick-hint {
+  position: absolute;
+  bottom: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+}
+
+.touch-dpad {
+  position: absolute;
+  left: max(184px, env(safe-area-inset-left));
+  bottom: max(30px, env(safe-area-inset-bottom));
+  width: 104px;
+  height: 104px;
+}
+
+.t-dpad {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+.dpad-up { top: 0; left: 35px; }
+.dpad-down { bottom: 0; left: 35px; }
+.dpad-left { left: 0; top: 35px; }
+.dpad-right { right: 0; top: 35px; }
+
+.touch-abxy {
+  position: absolute;
+  right: max(22px, env(safe-area-inset-right));
+  bottom: max(26px, env(safe-area-inset-bottom));
+  width: 150px;
+  height: 150px;
+}
+
+.t-face {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  font-size: 17px;
+}
+.face-y { top: 0; left: 51px; border-color: var(--xbox-y); color: #fef08a; background: rgba(234, 179, 8, 0.24); }
+.face-x { left: 0; top: 51px; border-color: var(--xbox-x); color: #bfdbfe; background: rgba(59, 130, 246, 0.24); }
+.face-b { right: 0; top: 51px; border-color: var(--xbox-b); color: #fecaca; background: rgba(239, 68, 68, 0.24); }
+.face-a { bottom: 0; left: 51px; border-color: var(--xbox-a); color: #bbf7d0; background: rgba(34, 197, 94, 0.24); }
+
+@media (max-width: 720px) {
+  .stats-pill { display: none; }
+  .stick-zone-right { right: 162px; bottom: 16px; width: 104px; height: 104px; }
+  .touch-dpad { left: 166px; bottom: 20px; width: 92px; height: 92px; }
+  .t-dpad { width: 30px; height: 30px; }
+  .dpad-up, .dpad-down { left: 31px; }
+  .dpad-left, .dpad-right { top: 31px; }
+}
+
+</style>
+</head>
+<body>
+  <!-- Join Screen -->
+  <main id="joinScreen" class="join-screen">
+    <div class="join-bg-glow"></div>
+    <section class="join-card">
+      <header class="brand-header">
+        <div class="brand-badge">
+          <svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">
+            <defs>
+              <linearGradient id="vpGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#FF3B5C"/>
+                <stop offset="100%" stop-color="#8B5CF6"/>
+              </linearGradient>
+            </defs>
+            <rect width="48" height="48" rx="13" fill="#121624" stroke="url(#vpGrad)" stroke-width="2.5"/>
+            <path d="M11 14L20.5 34L27 20.5H31.5C34.2 20.5 36 22 36 24.5C36 27 34.2 28.5 31.5 28.5H25.5" fill="none" stroke="url(#vpGrad)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-kicker">VALKYR PLAY</span>
+          <h1>Valkyr Duo</h1>
+        </div>
+      </header>
+
+      <p class="join-subtitle">
+        Únete a la partida en vivo desde PC, Mac o celular — sin cuenta de GeForce NOW y con relevo de mando instantáneo.
+      </p>
+
+      <form id="joinForm" class="join-form" autocomplete="off">
+        <label class="field">
+          <span>Código de sala</span>
+          <input
+            id="roomCodeInput"
+            type="text"
+            maxlength="12"
+            placeholder="EJ: VK492X"
+            spellcheck="false"
+            required
+          />
+        </label>
+
+        <label class="field">
+          <span>Tu nombre</span>
+          <input
+            id="nicknameInput"
+            type="text"
+            maxlength="24"
+            placeholder="Tu apodo"
+          />
+        </label>
+
+        <label class="toggle-row">
+          <input id="controllerOnlyInput" type="checkbox" />
+          <span class="toggle-copy">
+            <strong>Modo Solo Mando</strong>
+            <small>Actívalo si ya estás viendo el juego por Discord o pantalla compartida</small>
+          </span>
+        </label>
+
+        <button id="joinBtn" type="submit" class="btn-primary">
+          Entrar a la sala
+        </button>
+
+        <p id="joinError" class="join-error" hidden></p>
+      </form>
+
+      <div class="join-features">
+        <div class="feature-chip"><span>🔄</span> Relevo 0 ms</div>
+        <div class="feature-chip"><span>🤝</span> Copiloto</div>
+        <div class="feature-chip"><span>🆘</span> ¡Sálvame!</div>
+        <div class="feature-chip"><span>👆</span> Puntero Láser</div>
+      </div>
+
+      <footer class="gamepad-status-bar">
+        <span id="lobbyGamepadStatus" class="pill-muted">🎮 Conecta un mando Bluetooth/USB o usa controles táctiles</span>
+      </footer>
+    </section>
+  </main>
+
+  <!-- Live Stream / Duo Session Screen -->
+  <section id="sessionScreen" class="session-screen" hidden>
+    <div id="videoStage" class="video-stage">
+      <video id="streamVideo" autoplay playsinline></video>
+
+      <!-- Controller-Only Backdrop when Video is Off -->
+      <div id="controllerOnlyBackdrop" class="controller-only-backdrop" hidden>
+        <div class="co-card">
+          <div class="co-icon">🎮</div>
+          <h2 id="coGameTitle">Valkyr Duo — Modo Solo Mando</h2>
+          <p id="coHint">Tu mando y botones están conectados en tiempo real con el anfitrión.</p>
+          <div id="coLivePad" class="co-live-pad">Sin actividad reciente</div>
+        </div>
+      </div>
+
+      <!-- Waiting for Host Video Placeholder -->
+      <div id="waitingOverlay" class="waiting-overlay">
+        <div class="spinner"></div>
+        <h3 id="waitingTitle">Conectando con la sala...</h3>
+        <p id="waitingSub">Esperando al anfitrión en Valkyr Play</p>
+      </div>
+
+      <!-- Audio Unmute Gate (Autoplay Policy Friendly) -->
+      <button id="unmuteBtn" class="unmute-banner" hidden>
+        🔊 Toca aquí para activar audio del juego
+      </button>
+
+      <!-- Laser Pointer Layer -->
+      <div id="laserLayer" class="laser-layer"></div>
+
+      <!-- Turn Handoff / Panic Animated Banner -->
+      <div id="turnBanner" class="turn-banner" hidden></div>
+
+      <!-- Top Floating Duo HUD -->
+      <header class="duo-top-hud">
+        <div class="hud-left">
+          <div id="turnPill" class="turn-pill state-watch">
+            <span class="dot"></span>
+            <span id="turnPillText">Conectando...</span>
+          </div>
+          <div id="statsPill" class="stats-pill">
+            <span id="roomTag">SALA</span>
+            <span class="sep">·</span>
+            <span id="rttText">-- ms</span>
+            <span class="sep">·</span>
+            <span id="transportText">WSS</span>
+          </div>
+        </div>
+
+        <div class="hud-actions">
+          <button id="requestControlBtn" class="hud-btn hud-btn-request" hidden>
+            ✋ Pedir mando
+          </button>
+          <button id="panicBtn" class="hud-btn hud-btn-panic" hidden>
+            🆘 ¡Sálvame!
+          </button>
+          <button id="laserToggleBtn" class="hud-btn" title="Toca la pantalla para señalar sin quitar el mando">
+            👆 Láser
+          </button>
+          <button id="kbMouseBtn" class="hud-btn" hidden title="Capturar ratón y teclado">
+            ⌨️ Ratón/Teclado
+          </button>
+          <button id="touchToggleBtn" class="hud-btn" title="Mostrar u ocultar mando táctil">
+            📱 Táctil
+          </button>
+          <button id="fullscreenBtn" class="hud-btn" title="Pantalla completa">
+            ⛶
+          </button>
+          <button id="leaveBtn" class="hud-btn hud-btn-exit" title="Salir de la sala">
+            ✕
+          </button>
+        </div>
+      </header>
+
+      <!-- Mobile / Touch Gamepad Overlay -->
+      <div id="touchOverlay" class="touch-overlay" hidden>
+        <!-- Top Shoulder Triggers -->
+        <div class="touch-shoulders-left">
+          <button class="t-btn t-shoulder" data-trigger="lt">LT</button>
+          <button class="t-btn t-shoulder" data-btn="0x0100">LB</button>
+        </div>
+        <div class="touch-shoulders-right">
+          <button class="t-btn t-shoulder" data-btn="0x0200">RB</button>
+          <button class="t-btn t-shoulder" data-trigger="rt">RT</button>
+        </div>
+
+        <!-- Center Menu Buttons -->
+        <div class="touch-center-bar">
+          <button class="t-btn t-mini" data-btn="0x0020">VIEW</button>
+          <button class="t-btn t-mini" data-btn="0x0010">MENU</button>
+        </div>
+
+        <!-- Left Dynamic Stick Zone -->
+        <div id="leftStickZone" class="stick-zone stick-zone-left">
+          <div class="stick-base" id="leftStickBase">
+            <div class="stick-knob" id="leftStickKnob"></div>
+          </div>
+          <span class="stick-hint">L</span>
+        </div>
+
+        <!-- D-Pad -->
+        <div class="touch-dpad">
+          <button class="t-btn t-dpad dpad-up" data-btn="0x0001">▲</button>
+          <button class="t-btn t-dpad dpad-left" data-btn="0x0004">◀</button>
+          <button class="t-btn t-dpad dpad-right" data-btn="0x0008">▶</button>
+          <button class="t-btn t-dpad dpad-down" data-btn="0x0002">▼</button>
+        </div>
+
+        <!-- Right Stick / Camera Drag Zone -->
+        <div id="rightStickZone" class="stick-zone stick-zone-right">
+          <div class="stick-base" id="rightStickBase">
+            <div class="stick-knob" id="rightStickKnob"></div>
+          </div>
+          <span class="stick-hint">R</span>
+        </div>
+
+        <!-- Xbox Color-Coded Face Buttons -->
+        <div class="touch-abxy">
+          <button class="t-btn t-face face-y" data-btn="0x8000">Y</button>
+          <button class="t-btn t-face face-x" data-btn="0x4000">X</button>
+          <button class="t-btn t-face face-b" data-btn="0x2000">B</button>
+          <button class="t-btn t-face face-a" data-btn="0x1000">A</button>
+        </div>
+
+        <!-- Stick Clicks -->
+        <div class="touch-thumbs">
+          <button class="t-btn t-mini" data-btn="0x0040">L3</button>
+          <button class="t-btn t-mini" data-btn="0x0080">R3</button>
+        </div>
+      </div>
+
+      <!-- Toast Notification -->
+      <div id="toast" class="toast" hidden></div>
+    </div>
+  </section>
+
+  <script type="module">
+/**
+ * Valkyr Duo Web Guest Client (`valkyr-duo-v1`)
+ * Works zero-install on Windows PC, Mac, iPhone, iPad, and Android browsers.
+ * Supports WebRTC H.264/HEVC/AV1 + Opus, 120Hz HTML5 Gamepad, Pointer Lock KB+M,
+ * responsive multi-touch gamepad, Laser Pointer Ping, Pedir Mando, and ¡Sálvame! panic handoff.
+ */
+
+const XINPUT_STANDARD_MAP = [
+  [0, 0x1000],  // A / Cross
+  [1, 0x2000],  // B / Circle
+  [2, 0x4000],  // X / Square
+  [3, 0x8000],  // Y / Triangle
+  [4, 0x0100],  // LB / L1
+  [5, 0x0200],  // RB / R1
+  [8, 0x0020],  // Back / View / Share
+  [9, 0x0010],  // Start / Menu / Options
+  [10, 0x0040], // L3
+  [11, 0x0080], // R3
+  [12, 0x0001], // D-Pad Up
+  [13, 0x0002], // D-Pad Down
+  [14, 0x0004], // D-Pad Left
+  [15, 0x0008], // D-Pad Right
+  [16, 0x0400], // Guide / Home
+];
+
+const DOM_CODE_TO_VK = {
+  KeyA: 0x41, KeyB: 0x42, KeyC: 0x43, KeyD: 0x44, KeyE: 0x45, KeyF: 0x46,
+  KeyG: 0x47, KeyH: 0x48, KeyI: 0x49, KeyJ: 0x4a, KeyK: 0x4b, KeyL: 0x4c,
+  KeyM: 0x4d, KeyN: 0x4e, KeyO: 0x4f, KeyP: 0x50, KeyQ: 0x51, KeyR: 0x52,
+  KeyS: 0x53, KeyT: 0x54, KeyU: 0x55, KeyV: 0x56, KeyW: 0x57, KeyX: 0x58,
+  KeyY: 0x59, KeyZ: 0x5a,
+  Digit0: 0x30, Digit1: 0x31, Digit2: 0x32, Digit3: 0x33, Digit4: 0x34,
+  Digit5: 0x35, Digit6: 0x36, Digit7: 0x37, Digit8: 0x38, Digit9: 0x39,
+  Enter: 0x0d, Escape: 0x1b, Backspace: 0x08, Tab: 0x09, Space: 0x20,
+  ShiftLeft: 0xa0, ShiftRight: 0xa1, ControlLeft: 0xa2, ControlRight: 0xa3,
+  AltLeft: 0xa4, AltRight: 0xa5,
+  ArrowUp: 0x26, ArrowDown: 0x28, ArrowLeft: 0x25, ArrowRight: 0x27,
+  F1: 0x70, F2: 0x71, F3: 0x72, F4: 0x73, F5: 0x74, F6: 0x75,
+  F7: 0x76, F8: 0x77, F9: 0x78, F10: 0x79, F11: 0x7a, F12: 0x7b,
+  Minus: 0xbd, Equal: 0xbb, BracketLeft: 0xdb, BracketRight: 0xdd,
+  Backslash: 0xdc, Semicolon: 0xba, Quote: 0xde, Backquote: 0xc0,
+  Comma: 0xbc, Period: 0xbe, Slash: 0xbf,
+};
+
+const $ = (id) => document.getElementById(id);
+
+const ui = {
+  joinScreen: $("joinScreen"),
+  sessionScreen: $("sessionScreen"),
+  joinForm: $("joinForm"),
+  roomCodeInput: $("roomCodeInput"),
+  nicknameInput: $("nicknameInput"),
+  controllerOnlyInput: $("controllerOnlyInput"),
+  joinError: $("joinError"),
+  lobbyGamepadStatus: $("lobbyGamepadStatus"),
+  videoStage: $("videoStage"),
+  streamVideo: $("streamVideo"),
+  controllerOnlyBackdrop: $("controllerOnlyBackdrop"),
+  coGameTitle: $("coGameTitle"),
+  coHint: $("coHint"),
+  coLivePad: $("coLivePad"),
+  waitingOverlay: $("waitingOverlay"),
+  waitingTitle: $("waitingTitle"),
+  waitingSub: $("waitingSub"),
+  unmuteBtn: $("unmuteBtn"),
+  laserLayer: $("laserLayer"),
+  turnBanner: $("turnBanner"),
+  turnPill: $("turnPill"),
+  turnPillText: $("turnPillText"),
+  roomTag: $("roomTag"),
+  rttText: $("rttText"),
+  transportText: $("transportText"),
+  requestControlBtn: $("requestControlBtn"),
+  panicBtn: $("panicBtn"),
+  laserToggleBtn: $("laserToggleBtn"),
+  kbMouseBtn: $("kbMouseBtn"),
+  touchToggleBtn: $("touchToggleBtn"),
+  fullscreenBtn: $("fullscreenBtn"),
+  leaveBtn: $("leaveBtn"),
+  touchOverlay: $("touchOverlay"),
+  leftStickZone: $("leftStickZone"),
+  leftStickBase: $("leftStickBase"),
+  leftStickKnob: $("leftStickKnob"),
+  rightStickZone: $("rightStickZone"),
+  rightStickBase: $("rightStickBase"),
+  rightStickKnob: $("rightStickKnob"),
+  toast: $("toast"),
+};
+
+const state = {
+  roomCode: "",
+  nickname: "",
+  controllerOnly: false,
+  ws: null,
+  pc: null,
+  dc: null,
+  iceServers: [],
+  pendingIce: [],
+  hostConnected: false,
+  duo: {
+    mode: "relay",
+    turn: "host",
+    hostName: "Anfitrión",
+    guestName: "Invitado",
+    hostChar: "",
+    guestChar: "",
+    gameTitle: "",
+    videoMode: "webrtc",
+    allowGuestKbMouse: false,
+  },
+  laserMode: false,
+  touchVisible: false,
+  rttMs: null,
+  pingTimer: null,
+  gamepadTimer: null,
+  seq: 0,
+  lastSentPad: { buttons: 0, lt: 0, rt: 0, lx: 0, ly: 0, rx: 0, ry: 0 },
+  lastPadSentAt: 0,
+  touchPad: { buttons: 0, lt: 0, rt: 0, lx: 0, ly: 0, rx: 0, ry: 0 },
+  toastTimer: null,
+  bannerTimer: null,
+  pendingRequest: false,
+};
+
+function isTouchDevice() {
+  return (
+    "ontouchstart" in window ||
+    navigator.maxTouchPoints > 0 ||
+    window.matchMedia("(pointer: coarse)").matches
+  );
+}
+
+function showToast(msg, durationMs = 2600) {
+  ui.toast.textContent = msg;
+  ui.toast.hidden = false;
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => {
+    ui.toast.hidden = true;
+  }, durationMs);
+}
+
+function showTurnBanner(msg, accent = "#10B981") {
+  ui.turnBanner.textContent = msg;
+  ui.turnBanner.style.borderColor = accent;
+  ui.turnBanner.hidden = false;
+  clearTimeout(state.bannerTimer);
+  state.bannerTimer = setTimeout(() => {
+    ui.turnBanner.hidden = true;
+  }, 2100);
+}
+
+function renderLaserPing(x, y, color = "#38BDF8", label = "") {
+  const el = document.createElement("div");
+  el.className = "laser-ping";
+  el.style.left = `${(x * 100).toFixed(2)}%`;
+  el.style.top = `${(y * 100).toFixed(2)}%`;
+  el.style.setProperty("--ping-color", color);
+
+  const ring = document.createElement("div");
+  ring.className = "laser-ring";
+  const dot = document.createElement("div");
+  dot.className = "laser-dot";
+  el.appendChild(ring);
+  el.appendChild(dot);
+
+  if (label) {
+    const tag = document.createElement("div");
+    tag.className = "laser-label";
+    tag.textContent = label;
+    el.appendChild(tag);
+  }
+
+  ui.laserLayer.appendChild(el);
+  setTimeout(() => el.remove(), 2200);
+}
+
+function canGuestControl() {
+  if (!state.hostConnected) return false;
+  if (state.duo.mode === "copilot" || state.duo.mode === "player2") return true;
+  return state.duo.turn === "guest";
+}
+
+function updateDuoHud(announceChange = false, prevDuo = null) {
+  const d = state.duo;
+  const active = canGuestControl();
+  ui.turnPill.className = "turn-pill";
+
+  if (!state.hostConnected) {
+    ui.turnPill.classList.add("state-watch");
+    ui.turnPillText.textContent = "Esperando al anfitrión...";
+  } else if (d.mode === "copilot") {
+    ui.turnPill.classList.add("state-copilot");
+    const tag = d.guestChar ? ` · ${d.guestChar}` : "";
+    ui.turnPillText.textContent = `🤝 Copiloto activo${tag}`;
+  } else if (d.mode === "player2") {
+    ui.turnPill.classList.add("state-p2");
+    const tag = d.guestChar ? ` · ${d.guestChar}` : "";
+    ui.turnPillText.textContent = `🎮 Jugador 2${tag}`;
+  } else if (d.turn === "guest") {
+    ui.turnPill.classList.add("state-active");
+    const charLabel = d.guestChar || state.nickname || "Tu turno";
+    ui.turnPillText.textContent = `🎮 Tu turno · ${charLabel}`;
+  } else {
+    ui.turnPill.classList.add("state-watch");
+    const hostLabel = d.hostChar || d.hostName || "Anfitrión";
+    ui.turnPillText.textContent = `👀 Turno de ${hostLabel}`;
+  }
+
+  ui.requestControlBtn.hidden = !(state.hostConnected && d.mode === "relay" && d.turn === "host");
+  ui.panicBtn.hidden = !(state.hostConnected && d.mode === "relay" && d.turn === "guest");
+  ui.kbMouseBtn.hidden = !(state.hostConnected && active && d.allowGuestKbMouse && !isTouchDevice());
+
+  const showControllerOnly = state.controllerOnly || d.videoMode === "controller_only";
+  ui.controllerOnlyBackdrop.hidden = !showControllerOnly;
+  if (showControllerOnly) {
+    ui.waitingOverlay.hidden = true;
+    ui.coGameTitle.textContent = d.gameTitle
+      ? `${d.gameTitle} — Modo Solo Mando`
+      : "Valkyr Duo — Modo Solo Mando";
+    ui.coHint.textContent = active
+      ? "Tienes el control activo. Usa tu mando Bluetooth/USB o los controles táctiles."
+      : `Viendo el turno de ${d.hostChar || d.hostName}. Toca "Pedir mando" cuando quieras entrar.`;
+  }
+
+  ui.transportText.textContent =
+    state.dc && state.dc.readyState === "open" ? "P2P" : "WSS";
+
+  if (announceChange && prevDuo) {
+    if (prevDuo.turn !== d.turn && d.mode === "relay") {
+      if (d.turn === "guest") {
+        const who = d.guestChar ? ` (${d.guestChar})` : "";
+        showTurnBanner(`🎮 ¡Es tu turno${who}!`, "#10B981");
+        if (navigator.vibrate) navigator.vibrate([30, 40, 50]);
+      } else {
+        const who = d.hostChar || d.hostName;
+        showTurnBanner(`🔄 Turno de ${who}`, "#F59E0B");
+      }
+    } else if (prevDuo.mode !== d.mode) {
+      const names = {
+        relay: "Modo Relevo (Turnos)",
+        copilot: "Modo Copiloto (Ambos controlan)",
+        player2: "Modo Jugador 2 (Co-op)",
+      };
+      showTurnBanner(`⚡ ${names[d.mode] || d.mode}`, "#8B5CF6");
+    }
+  }
+}
+
+function sendControl(payload) {
+  const raw = JSON.stringify(payload);
+  if (state.dc && state.dc.readyState === "open") {
+    try {
+      state.dc.send(raw);
+      return;
+    } catch {
+      // Fall through to WSS
+    }
+  }
+  if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+    state.ws.send(raw);
+  }
+}
+
+function sendSignal(payload) {
+  if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+    state.ws.send(JSON.stringify(payload));
+  }
+}
+
+/* ==================== WEBRTC RECEIVER ==================== */
+function cleanupPeer() {
+  if (state.dc) {
+    try { state.dc.close(); } catch {}
+    state.dc = null;
+  }
+  if (state.pc) {
+    try { state.pc.close(); } catch {}
+    state.pc = null;
+  }
+  state.pendingIce = [];
+  ui.streamVideo.srcObject = null;
+  ui.unmuteBtn.hidden = true;
+}
+
+function ensurePeerConnection() {
+  if (state.pc) return state.pc;
+
+  const pc = new RTCPeerConnection({
+    iceServers: state.iceServers.length > 0 ? state.iceServers : [
+      { urls: "stun:stun.cloudflare.com:3478" },
+      { urls: "stun:stun.l.google.com:19302" },
+    ],
+    bundlePolicy: "max-bundle",
+  });
+  state.pc = pc;
+
+  pc.onicecandidate = (ev) => {
+    if (ev.candidate) {
+      sendSignal({
+        type: "ice_candidate",
+        candidate: ev.candidate.candidate,
+        sdpMid: ev.candidate.sdpMid,
+        sdpMLineIndex: ev.candidate.sdpMLineIndex,
+      });
+    }
+  };
+
+  pc.ondatachannel = (ev) => {
+    attachDataChannel(ev.channel);
+  };
+
+  const remoteStream = new MediaStream();
+  pc.ontrack = (ev) => {
+    if (ev.receiver) {
+      if ("playoutDelayHint" in ev.receiver) {
+        try { ev.receiver.playoutDelayHint = 0.0; } catch {}
+      }
+      if ("jitterBufferTarget" in ev.receiver) {
+        try { ev.receiver.jitterBufferTarget = 0; } catch {}
+      }
+    }
+    remoteStream.addTrack(ev.track);
+    ui.streamVideo.srcObject = remoteStream;
+    ui.waitingOverlay.hidden = true;
+    tryPlayVideo();
+    sendSignal({ type: "keyframe_request" });
+  };
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "connected") {
+      ui.transportText.textContent = state.dc?.readyState === "open" ? "P2P" : "WebRTC";
+    } else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+      ui.transportText.textContent = "WSS";
+    }
+  };
+
+  return pc;
+}
+
+function attachDataChannel(channel) {
+  state.dc = channel;
+  channel.onopen = () => {
+    updateDuoHud(false);
+  };
+  channel.onclose = () => {
+    if (state.dc === channel) state.dc = null;
+    updateDuoHud(false);
+  };
+  channel.onmessage = (ev) => {
+    if (typeof ev.data === "string") {
+      try {
+        handleDuoMessage(JSON.parse(ev.data));
+      } catch {}
+    }
+  };
+}
+
+async function tryPlayVideo() {
+  try {
+    ui.streamVideo.muted = false;
+    await ui.streamVideo.play();
+    ui.unmuteBtn.hidden = true;
+  } catch {
+    // Autoplay blocked with sound; start muted and offer 1-tap unmute button
+    try {
+      ui.streamVideo.muted = true;
+      await ui.streamVideo.play();
+    } catch {}
+    ui.unmuteBtn.hidden = false;
+  }
+}
+
+async function handleSdpOffer(sdp) {
+  if (state.controllerOnly) return;
+  cleanupPeer();
+  const pc = ensurePeerConnection();
+  try {
+    await pc.setRemoteDescription({ type: "offer", sdp });
+    while (state.pendingIce.length > 0) {
+      const c = state.pendingIce.shift();
+      await pc.addIceCandidate(c).catch(() => {});
+    }
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    sendSignal({ type: "sdp_answer", sdp: answer.sdp });
+  } catch (err) {
+    showToast(`WebRTC: ${err.message || err} (usando WSS para mando)`);
+  }
+}
+
+async function handleIceCandidate(msg) {
+  if (state.controllerOnly || !msg.candidate) return;
+  const candidate = {
+    candidate: msg.candidate,
+    sdpMid: msg.sdpMid ?? "0",
+    sdpMLineIndex: msg.sdpMLineIndex ?? 0,
+  };
+  if (state.pc && state.pc.remoteDescription) {
+    await state.pc.addIceCandidate(candidate).catch(() => {});
+  } else {
+    state.pendingIce.push(candidate);
+  }
+}
+
+/* ==================== SIGNALING & DUO EVENTS ==================== */
+function handleDuoMessage(msg) {
+  if (!msg || !msg.type) return;
+
+  switch (msg.type) {
+    case "room_ready": {
+      state.iceServers = Array.isArray(msg.iceServers) ? msg.iceServers : [];
+      state.hostConnected = Boolean(msg.peerConnected);
+      if (msg.state) {
+        state.duo = { ...state.duo, ...msg.state };
+      }
+      if (state.hostConnected) {
+        ui.waitingTitle.textContent = `Conectado con ${msg.peerName || "Anfitrión"}`;
+        ui.waitingSub.textContent = state.controllerOnly
+          ? "Modo Solo Mando listo"
+          : "Negociando video en baja latencia...";
+      } else {
+        ui.waitingTitle.textContent = `Sala ${state.roomCode}`;
+        ui.waitingSub.textContent = "Esperando a que el anfitrión abra Valkyr Duo...";
+      }
+      updateDuoHud(false);
+      break;
+    }
+
+    case "peer_joined": {
+      if (msg.role === "host") {
+        state.hostConnected = true;
+        state.duo.hostName = msg.name || state.duo.hostName;
+        ui.waitingTitle.textContent = `${state.duo.hostName} se conectó`;
+        ui.waitingSub.textContent = "Recibiendo transmisión...";
+        showToast(`${state.duo.hostName} está en línea`);
+        updateDuoHud(false);
+      }
+      break;
+    }
+
+    case "peer_left": {
+      if (msg.role === "host") {
+        state.hostConnected = false;
+        cleanupPeer();
+        ui.waitingOverlay.hidden = state.controllerOnly;
+        ui.waitingTitle.textContent = "El anfitrión se desconectó";
+        ui.waitingSub.textContent = "Esperando reconexión...";
+        showToast("El anfitrión salió de la sala");
+        updateDuoHud(false);
+      }
+      break;
+    }
+
+    case "duo_state": {
+      const prev = { ...state.duo };
+      state.duo = { ...state.duo, ...msg };
+      state.pendingRequest = false;
+      ui.requestControlBtn.textContent = "✋ Pedir mando";
+      ui.requestControlBtn.disabled = false;
+      updateDuoHud(true, prev);
+      break;
+    }
+
+    case "sdp_offer": {
+      handleSdpOffer(msg.sdp);
+      break;
+    }
+
+    case "ice_candidate": {
+      handleIceCandidate(msg);
+      break;
+    }
+
+    case "request_response": {
+      state.pendingRequest = false;
+      ui.requestControlBtn.textContent = "✋ Pedir mando";
+      ui.requestControlBtn.disabled = false;
+      if (msg.accepted) {
+        showTurnBanner("🎮 ¡Te pasaron el mando!", "#10B981");
+      } else {
+        showToast(`${state.duo.hostName} pidió esperar un momento`);
+      }
+      break;
+    }
+
+    case "laser_ping": {
+      const who = msg.sender === "host"
+        ? (state.duo.hostChar || state.duo.hostName)
+        : (state.duo.guestChar || state.nickname);
+      renderLaserPing(msg.x, msg.y, msg.color || "#FF3B5C", msg.label || who);
+      break;
+    }
+
+    case "ping": {
+      sendControl({ type: "pong", ts: msg.ts });
+      break;
+    }
+
+    case "pong": {
+      if (typeof msg.ts === "number") {
+        const rtt = Math.max(1, Math.round(Date.now() - msg.ts));
+        state.rttMs = rtt;
+        ui.rttText.textContent = `${rtt} ms`;
+      }
+      break;
+    }
+
+    case "error": {
+      showToast(msg.message || "Error de sala");
+      break;
+    }
+  }
+}
+
+/* ==================== 120HZ GAMEPAD + TOUCH FUSION ==================== */
+function applyRadialDeadzone(x, y, dz = 0.08) {
+  const mag = Math.hypot(x, y);
+  if (mag <= dz) return [0, 0];
+  const scaled = Math.min(1, (mag - dz) / (1 - dz));
+  const factor = scaled / mag;
+  return [
+    Math.max(-32767, Math.min(32767, Math.round(x * factor * 32767))),
+    Math.max(-32767, Math.min(32767, Math.round(y * factor * 32767))),
+  ];
+}
+
+function sampleCombinedGamepad() {
+  let buttons = state.touchPad.buttons;
+  let lt = state.touchPad.lt;
+  let rt = state.touchPad.rt;
+  let lx = state.touchPad.lx;
+  let ly = state.touchPad.ly;
+  let rx = state.touchPad.rx;
+  let ry = state.touchPad.ry;
+
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  let connectedPad = null;
+  for (const p of pads) {
+    if (p && p.connected) {
+      connectedPad = p;
+      break;
+    }
+  }
+
+  if (connectedPad) {
+    for (const [idx, mask] of XINPUT_STANDARD_MAP) {
+      if (connectedPad.buttons[idx]?.pressed) {
+        buttons |= mask;
+      }
+    }
+    const pLt = Math.round(Math.max(0, Math.min(1, connectedPad.buttons[6]?.value ?? 0)) * 255);
+    const pRt = Math.round(Math.max(0, Math.min(1, connectedPad.buttons[7]?.value ?? 0)) * 255);
+    if (pLt > lt) lt = pLt;
+    if (pRt > rt) rt = pRt;
+
+    // HTML5 Gamepad Y axis: -1 is UP, +1 is DOWN.
+    // Valkyr Duo / XInput / GFN Y axis: +32767 is UP, -32767 is DOWN -> negate Y!
+    const [plx, ply] = applyRadialDeadzone(
+      connectedPad.axes[0] ?? 0,
+      -(connectedPad.axes[1] ?? 0),
+    );
+    const [prx, pry] = applyRadialDeadzone(
+      connectedPad.axes[2] ?? 0,
+      -(connectedPad.axes[3] ?? 0),
+    );
+    if (Math.hypot(plx, ply) >= Math.hypot(lx, ly)) {
+      lx = plx;
+      ly = ply;
+    }
+    if (Math.hypot(prx, pry) >= Math.hypot(rx, ry)) {
+      rx = prx;
+      ry = pry;
+    }
+  }
+
+  return { buttons, lt, rt, lx, ly, rx, ry };
+}
+
+function padEquals(a, b) {
+  return (
+    a.buttons === b.buttons &&
+    a.lt === b.lt &&
+    a.rt === b.rt &&
+    a.lx === b.lx &&
+    a.ly === b.ly &&
+    a.rx === b.rx &&
+    a.ry === b.ry
+  );
+}
+
+function isPadNeutral(p) {
+  return p.buttons === 0 && p.lt === 0 && p.rt === 0 && p.lx === 0 && p.ly === 0 && p.rx === 0 && p.ry === 0;
+}
+
+function pollGamepadTick() {
+  if (!canGuestControl()) return;
+  const snap = sampleCombinedGamepad();
+  const now = performance.now();
+  const changed = !padEquals(snap, state.lastSentPad);
+  const keepaliveDue = !isPadNeutral(snap) && now - state.lastPadSentAt >= 220;
+
+  if (changed || keepaliveDue) {
+    state.lastSentPad = snap;
+    state.lastPadSentAt = now;
+    state.seq += 1;
+    sendControl({
+      type: "gamepad",
+      ...snap,
+      seq: state.seq,
+    });
+    if (!ui.controllerOnlyBackdrop.hidden) {
+      ui.coLivePad.textContent = `BTN 0x${snap.buttons.toString(16).padStart(4, "0")} · LT ${snap.lt} · RT ${snap.rt} · L(${snap.lx},${snap.ly}) · R(${snap.rx},${snap.ry})`;
+    }
+  }
+}
+
+function sendNeutralGamepadNow() {
+  state.touchPad = { buttons: 0, lt: 0, rt: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
+  const neutral = { buttons: 0, lt: 0, rt: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
+  state.lastSentPad = neutral;
+  state.seq += 1;
+  sendControl({ type: "gamepad", ...neutral, seq: state.seq });
+}
+
+/* ==================== TOUCH CONTROLS ==================== */
+function setupTouchControls() {
+  const btnEls = ui.touchOverlay.querySelectorAll(".t-btn");
+  const activeBtnPointers = new Map();
+
+  for (const el of btnEls) {
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      el.setPointerCapture(e.pointerId);
+      el.classList.add("pressed");
+      if (el.dataset.btn) {
+        const mask = Number(el.dataset.btn);
+        activeBtnPointers.set(e.pointerId, { type: "btn", mask, el });
+        state.touchPad.buttons |= mask;
+      } else if (el.dataset.trigger) {
+        activeBtnPointers.set(e.pointerId, { type: "trigger", side: el.dataset.trigger, el });
+        state.touchPad[el.dataset.trigger] = 255;
+      }
+      if (navigator.vibrate) navigator.vibrate(10);
+      pollGamepadTick();
+    });
+
+    const release = (e) => {
+      const info = activeBtnPointers.get(e.pointerId);
+      if (!info) return;
+      activeBtnPointers.delete(e.pointerId);
+      info.el.classList.remove("pressed");
+      if (info.type === "btn") {
+        state.touchPad.buttons &= ~info.mask;
+      } else {
+        state.touchPad[info.side] = 0;
+      }
+      pollGamepadTick();
+    };
+    el.addEventListener("pointerup", release);
+    el.addEventListener("pointercancel", release);
+  }
+
+  bindVirtualStick(ui.leftStickZone, ui.leftStickKnob, (nx, ny) => {
+    state.touchPad.lx = Math.round(nx * 32767);
+    state.touchPad.ly = Math.round(-ny * 32767); // Up = +32767
+    pollGamepadTick();
+  });
+
+  bindVirtualStick(ui.rightStickZone, ui.rightStickKnob, (nx, ny) => {
+    state.touchPad.rx = Math.round(nx * 32767);
+    state.touchPad.ry = Math.round(-ny * 32767); // Up = +32767
+    pollGamepadTick();
+  });
+}
+
+function bindVirtualStick(zoneEl, knobEl, onChange) {
+  let pointerId = null;
+  let originX = 0;
+  let originY = 0;
+  const maxRadius = 42;
+
+  zoneEl.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (pointerId !== null) return;
+    pointerId = e.pointerId;
+    zoneEl.setPointerCapture(pointerId);
+    const rect = zoneEl.getBoundingClientRect();
+    originX = rect.left + rect.width / 2;
+    originY = rect.top + rect.height / 2;
+    updateStick(e.clientX, e.clientY);
+  });
+
+  zoneEl.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== pointerId) return;
+    e.preventDefault();
+    updateStick(e.clientX, e.clientY);
+  });
+
+  const end = (e) => {
+    if (e.pointerId !== pointerId) return;
+    pointerId = null;
+    knobEl.style.transform = "translate(0px, 0px)";
+    onChange(0, 0);
+  };
+  zoneEl.addEventListener("pointerup", end);
+  zoneEl.addEventListener("pointercancel", end);
+
+  function updateStick(cx, cy) {
+    const dx = cx - originX;
+    const dy = cy - originY;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, maxRadius);
+    const angle = Math.atan2(dy, dx);
+    const px = Math.cos(angle) * clamped;
+    const py = Math.sin(angle) * clamped;
+    knobEl.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
+    onChange(px / maxRadius, py / maxRadius);
+  }
+}
+
+/* ==================== KEYBOARD & MOUSE (POINTER LOCK) ==================== */
+function modifierBits(e) {
+  let mods = 0;
+  if (e.shiftKey) mods |= 0x01;
+  if (e.ctrlKey) mods |= 0x02;
+  if (e.altKey) mods |= 0x04;
+  if (e.metaKey) mods |= 0x08;
+  return mods;
+}
+
+function mapMouseButton(button) {
+  switch (button) {
+    case 0: return 1; // Left
+    case 1: return 2; // Middle
+    case 2: return 3; // Right
+    case 3: return 4; // X1
+    case 4: return 5; // X2
+    default: return 0;
+  }
+}
+
+function setupKbMouseForwarding() {
+  window.addEventListener("keydown", (e) => {
+    if (document.pointerLockElement !== ui.videoStage) return;
+    if (!canGuestControl() || !state.duo.allowGuestKbMouse) return;
+    const vk = DOM_CODE_TO_VK[e.code];
+    if (!vk) return;
+    if (e.repeat) {
+      e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    sendControl({ type: "key", vk, mods: modifierBits(e), down: true });
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (document.pointerLockElement !== ui.videoStage) return;
+    if (!canGuestControl() || !state.duo.allowGuestKbMouse) return;
+    const vk = DOM_CODE_TO_VK[e.code];
+    if (!vk) return;
+    e.preventDefault();
+    sendControl({ type: "key", vk, mods: modifierBits(e), down: false });
+  });
+
+  ui.videoStage.addEventListener("mousemove", (e) => {
+    if (document.pointerLockElement !== ui.videoStage) return;
+    if (!canGuestControl() || !state.duo.allowGuestKbMouse) return;
+    const dx = Math.max(-32767, Math.min(32767, Math.round(e.movementX || 0)));
+    const dy = Math.max(-32767, Math.min(32767, Math.round(e.movementY || 0)));
+    if (dx !== 0 || dy !== 0) {
+      sendControl({ type: "mouse_rel", dx, dy });
+    }
+  });
+
+  ui.videoStage.addEventListener("mousedown", (e) => {
+    if (document.pointerLockElement !== ui.videoStage) return;
+    if (!canGuestControl() || !state.duo.allowGuestKbMouse) return;
+    const btn = mapMouseButton(e.button);
+    if (btn) sendControl({ type: "mouse_btn", button: btn, down: true });
+  });
+
+  ui.videoStage.addEventListener("mouseup", (e) => {
+    if (document.pointerLockElement !== ui.videoStage) return;
+    if (!canGuestControl() || !state.duo.allowGuestKbMouse) return;
+    const btn = mapMouseButton(e.button);
+    if (btn) sendControl({ type: "mouse_btn", button: btn, down: false });
+  });
+
+  ui.videoStage.addEventListener("wheel", (e) => {
+    if (document.pointerLockElement !== ui.videoStage) return;
+    if (!canGuestControl() || !state.duo.allowGuestKbMouse) return;
+    e.preventDefault();
+    sendControl({
+      type: "mouse_wheel",
+      dx: Math.round(-e.deltaX),
+      dy: Math.round(-e.deltaY),
+    });
+  }, { passive: false });
+
+  ui.videoStage.addEventListener("contextmenu", (e) => {
+    if (document.pointerLockElement === ui.videoStage) e.preventDefault();
+  });
+
+  document.addEventListener("pointerlockchange", () => {
+    const locked = document.pointerLockElement === ui.videoStage;
+    ui.kbMouseBtn.classList.toggle("active", locked);
+    if (locked) showToast("Ratón/Teclado capturado · Pulsa ESC para soltar");
+  });
+}
+
+/* ==================== SESSION LIFECYCLE ==================== */
+function connectRoom(roomCode, nickname, controllerOnly) {
+  state.roomCode = roomCode;
+  state.nickname = nickname || "Invitada";
+  state.controllerOnly = controllerOnly;
+  state.hostConnected = false;
+
+  try {
+    localStorage.setItem("valkyr_duo_name", state.nickname);
+  } catch {}
+
+  ui.joinScreen.hidden = true;
+  ui.sessionScreen.hidden = false;
+  ui.roomTag.textContent = roomCode;
+  ui.waitingOverlay.hidden = controllerOnly;
+  ui.waitingTitle.textContent = `Conectando a ${roomCode}...`;
+  ui.waitingSub.textContent = "Estableciendo enlace Valkyr Duo";
+
+  state.touchVisible = isTouchDevice();
+  ui.touchOverlay.hidden = !state.touchVisible;
+  ui.touchToggleBtn.classList.toggle("active", state.touchVisible);
+
+  const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const wsUrl = `${wsProto}//${window.location.host}/ws/${encodeURIComponent(roomCode)}`;
+  const ws = new WebSocket(wsUrl);
+  state.ws = ws;
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({
+      type: "hello",
+      role: "guest",
+      name: state.nickname,
+      platform: isTouchDevice() ? "web-mobile" : "web-desktop",
+    }));
+  };
+
+  ws.onmessage = (ev) => {
+    try {
+      handleDuoMessage(JSON.parse(ev.data));
+    } catch {}
+  };
+
+  ws.onclose = () => {
+    if (state.ws === ws) {
+      showToast("Conexión cerrada");
+    }
+  };
+
+  ws.onerror = () => {
+    showToast("Error de conexión con la sala");
+  };
+
+  clearInterval(state.pingTimer);
+  state.pingTimer = setInterval(() => {
+    sendControl({ type: "ping", ts: Date.now() });
+  }, 2000);
+
+  clearInterval(state.gamepadTimer);
+  state.gamepadTimer = setInterval(pollGamepadTick, 8); // ~120Hz polling
+}
+
+function leaveRoom() {
+  sendNeutralGamepadNow();
+  clearInterval(state.pingTimer);
+  clearInterval(state.gamepadTimer);
+  cleanupPeer();
+  if (state.ws) {
+    const ws = state.ws;
+    state.ws = null;
+    try { ws.close(); } catch {}
+  }
+  if (document.pointerLockElement) {
+    try { document.exitPointerLock(); } catch {}
+  }
+  ui.sessionScreen.hidden = true;
+  ui.joinScreen.hidden = false;
+}
+
+/* ==================== UI EVENTS ==================== */
+function updateLobbyGamepadStatus() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const active = Array.from(pads).find((p) => p && p.connected);
+  if (active) {
+    ui.lobbyGamepadStatus.textContent = `🎮 Mando detectado: ${active.id.slice(0, 38)}`;
+    ui.lobbyGamepadStatus.className = "pill-muted pill-connected";
+  } else {
+    ui.lobbyGamepadStatus.textContent = "🎮 Conecta un mando Bluetooth/USB o usa controles táctiles";
+    ui.lobbyGamepadStatus.className = "pill-muted";
+  }
+}
+
+window.addEventListener("gamepadconnected", () => {
+  updateLobbyGamepadStatus();
+  showToast("🎮 Mando conectado");
+});
+window.addEventListener("gamepaddisconnected", () => {
+  updateLobbyGamepadStatus();
+  sendNeutralGamepadNow();
+  showToast("Mando desconectado");
+});
+
+ui.joinForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const code = ui.roomCodeInput.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length < 4) {
+    ui.joinError.textContent = "Ingresa un código de sala válido (ej: VK492X).";
+    ui.joinError.hidden = false;
+    return;
+  }
+  ui.joinError.hidden = true;
+  connectRoom(code, ui.nicknameInput.value.trim(), ui.controllerOnlyInput.checked);
+});
+
+ui.unmuteBtn.addEventListener("click", async () => {
+  ui.streamVideo.muted = false;
+  try { await ui.streamVideo.play(); } catch {}
+  ui.unmuteBtn.hidden = true;
+});
+
+ui.requestControlBtn.addEventListener("click", () => {
+  if (state.pendingRequest) return;
+  state.pendingRequest = true;
+  ui.requestControlBtn.textContent = "⏳ Pidiendo...";
+  ui.requestControlBtn.disabled = true;
+  sendControl({
+    type: "request_control",
+    message: `${state.nickname} pide el mando`,
+  });
+  showToast("Solicitud enviada al anfitrión");
+  setTimeout(() => {
+    if (state.pendingRequest) {
+      state.pendingRequest = false;
+      ui.requestControlBtn.textContent = "✋ Pedir mando";
+      ui.requestControlBtn.disabled = false;
+    }
+  }, 8000);
+});
+
+ui.panicBtn.addEventListener("click", () => {
+  sendNeutralGamepadNow();
+  sendControl({ type: "panic_handoff", reason: "salvame" });
+  if (navigator.vibrate) navigator.vibrate([50, 30, 80]);
+  showTurnBanner(`🆘 ¡Sálvame! Control devuelto a ${state.duo.hostName}`, "#FF3B5C");
+});
+
+ui.laserToggleBtn.addEventListener("click", () => {
+  state.laserMode = !state.laserMode;
+  ui.laserToggleBtn.classList.toggle("active", state.laserMode);
+  ui.videoStage.classList.toggle("laser-active", state.laserMode);
+  if (state.laserMode) {
+    showToast("👆 Modo Láser activo: toca el video para señalar");
+  }
+});
+
+ui.videoStage.addEventListener("pointerdown", (e) => {
+  if (!state.laserMode) return;
+  if (e.target.closest(".duo-top-hud") || e.target.closest(".touch-overlay")) return;
+  const rect = ui.videoStage.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+  const label = state.duo.guestChar || state.nickname;
+  renderLaserPing(x, y, "#38BDF8", label);
+  sendControl({ type: "laser_ping", x, y, color: "#38BDF8", label });
+});
+
+ui.kbMouseBtn.addEventListener("click", () => {
+  if (document.pointerLockElement === ui.videoStage) {
+    document.exitPointerLock();
+  } else if (ui.videoStage.requestPointerLock) {
+    ui.videoStage.requestPointerLock();
+  }
+});
+
+ui.touchToggleBtn.addEventListener("click", () => {
+  state.touchVisible = !state.touchVisible;
+  ui.touchOverlay.hidden = !state.touchVisible;
+  ui.touchToggleBtn.classList.toggle("active", state.touchVisible);
+});
+
+ui.fullscreenBtn.addEventListener("click", () => {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+});
+
+ui.leaveBtn.addEventListener("click", leaveRoom);
+
+/* ==================== BOOTSTRAP ==================== */
+function init() {
+  setupTouchControls();
+  setupKbMouseForwarding();
+  updateLobbyGamepadStatus();
+
+  try {
+    const saved = localStorage.getItem("valkyr_duo_name");
+    if (saved) ui.nicknameInput.value = saved;
+  } catch {}
+
+  const pathMatch = window.location.pathname.match(/\/join\/([A-Za-z0-9]{4,12})/i);
+  const queryCode = new URLSearchParams(window.location.search).get("code");
+  const initialCode = (pathMatch?.[1] || queryCode || "").toUpperCase();
+  if (initialCode) {
+    ui.roomCodeInput.value = initialCode;
+  }
+}
+
+init();
+
+</script>
+</body>
+</html>

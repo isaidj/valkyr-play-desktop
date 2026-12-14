@@ -18,7 +18,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       SDL_VERSION: release-3.2.30
-      OPENNOW_BUILD_VERSION: "1.0.8"
+      OPENNOW_BUILD_VERSION: "1.0.9"
       MACOSX_DEPLOYMENT_TARGET: "13.0"
       OPENNOW_MACOS_ARCH: arm64
       OPENNOW_MACOS_HOST_ARCH: arm64
@@ -121,33 +121,33 @@ jobs:
           ls -la build/qt-packages
           DMG=$(find build/qt-packages -maxdepth 1 -name '*.dmg' -print -quit)
           test -n "$DMG"
-          cp "$DMG" "build/qt-packages/Valkyr-Play-1.0.8-macOS-arm64.dmg"
-          hdiutil verify "build/qt-packages/Valkyr-Play-1.0.8-macOS-arm64.dmg"
-          shasum -a 256 "build/qt-packages/Valkyr-Play-1.0.8-macOS-arm64.dmg" > "build/qt-packages/Valkyr-Play-1.0.8-macOS-arm64.dmg.sha256"
+          cp "$DMG" "build/qt-packages/Valkyr-Play-1.0.9-macOS-arm64.dmg"
+          hdiutil verify "build/qt-packages/Valkyr-Play-1.0.9-macOS-arm64.dmg"
+          shasum -a 256 "build/qt-packages/Valkyr-Play-1.0.9-macOS-arm64.dmg" > "build/qt-packages/Valkyr-Play-1.0.9-macOS-arm64.dmg.sha256"
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
           name: Valkyr-Play-macOS-arm64-DMG
           path: |
-            build/qt-packages/Valkyr-Play-1.0.8-macOS-arm64.dmg
-            build/qt-packages/Valkyr-Play-1.0.8-macOS-arm64.dmg.sha256
+            build/qt-packages/Valkyr-Play-1.0.9-macOS-arm64.dmg
+            build/qt-packages/Valkyr-Play-1.0.9-macOS-arm64.dmg.sha256
           retention-days: 30
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.0.8-valkyr-play"
+          TAG="v1.0.9-valkyr-play"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
-              build/qt-packages/Valkyr-Play-1.0.8-macOS-arm64.dmg \
-              build/qt-packages/Valkyr-Play-1.0.8-macOS-arm64.dmg.sha256 \
+              build/qt-packages/Valkyr-Play-1.0.9-macOS-arm64.dmg \
+              build/qt-packages/Valkyr-Play-1.0.9-macOS-arm64.dmg.sha256 \
               --clobber
           else
             gh release create "$TAG" \
-              build/qt-packages/Valkyr-Play-1.0.8-macOS-arm64.dmg \
-              build/qt-packages/Valkyr-Play-1.0.8-macOS-arm64.dmg.sha256 \
-              --title "Valkyr Play v1.0.8 (macOS Apple Silicon)" \
-              --notes "Valkyr Play v1.0.8 para Mac Apple Silicon: VSync Adaptable / Activado / Desactivado en Ajustes de Stream y Quick Settings, optimización nativa de CAMetalLayer (triple buffering, Direct-to-Display opaque scanout y QT_QPA_UPDATE_IDLE_TIME=0 para eliminar micro-stutter a 120 FPS), L4S activado por defecto y aislamiento de Keychain (app.valkyrplay.auth) para no pedir contraseña de OpenNOW."
+              build/qt-packages/Valkyr-Play-1.0.9-macOS-arm64.dmg \
+              build/qt-packages/Valkyr-Play-1.0.9-macOS-arm64.dmg.sha256 \
+              --title "Valkyr Play v1.0.9 — Valkyr Duo (macOS Apple Silicon)" \
+              --notes "Valkyr Play v1.0.9 introduce Valkyr Duo para jugar en pareja desde Mac hacia PC, Mac, iPhone o Android: salas de 6 letras (Cloudflare Relay o servidor local LAN/Tailscale integrado), transmisión WebRTC de video + audio en baja latencia + respaldo WSS automático, 3 modos de control (Relevo 0 ms, Copiloto fusionado y Jugador 2), etiquetas de personaje (Connor/Kara, Leon/Claire, Cody/May), Pedir mando, botón de pánico ¡Sálvame!, Puntero Láser en pantalla, atajo Ctrl+Shift+R para recuperar el control al instante y watchdog de desconexión."
           fi

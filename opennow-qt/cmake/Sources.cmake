@@ -18,6 +18,8 @@ endif()
 set(OPENNOW_STREAM_RUNTIME_SOURCES
     src/streaming/NativeStreamRuntime.cpp
     src/streaming/NativeStreamRuntime.h
+    src/streaming/ValkyrDuoController.cpp
+    src/streaming/ValkyrDuoController.h
 )
 
 set(OPENNOW_STREAM_PRESENTATION_SOURCES

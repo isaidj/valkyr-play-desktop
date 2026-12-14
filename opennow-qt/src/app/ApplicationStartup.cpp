@@ -18,6 +18,7 @@
 #include "streaming/rendering/StreamPresentation.h"
 #ifdef OPENNOW_EMBEDDED_STREAMER
 #include "streaming/NativeStreamRuntime.h"
+#include "streaming/ValkyrDuoController.h"
 #endif
 #include "app/SingleInstance.h"
 #include "streaming/StreamVideoItem.h"
@@ -343,6 +344,7 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
     HdrOutput hdrOutput;
 #ifdef OPENNOW_EMBEDDED_STREAMER
     StreamPresentation streamPresentation(&nativeStreamRuntime);
+    ValkyrDuoController valkyrDuo(&nativeStreamRuntime);
 #endif
     QObject::connect(&localization, &Localization::localeChanged, &hdrOutput, &HdrOutput::changed);
     QObject::connect(&hdrOutput, &HdrOutput::changed, &coreClient, [&] {
@@ -388,6 +390,7 @@ static int runApplicationSession(int argc, char *argv[], QString &restartExecuta
                                              &nativeStreamRuntime);
     engine.rootContext()->setContextProperty(u"StreamPresentation"_s,
                                              &streamPresentation);
+    engine.rootContext()->setContextProperty(u"ValkyrDuo"_s, &valkyrDuo);
 #endif
     engine.rootContext()->setContextProperty(
         u"LaunchModeOverride"_s,

@@ -43,6 +43,7 @@ mod recording_tests;
 mod signaling_io;
 mod startup;
 mod telemetry;
+pub mod valkyr_duo;
 mod webrtc;
 
 use microphone::MicrophoneController;

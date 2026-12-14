@@ -102,6 +102,10 @@ FocusScope {
             openPage("controllers")
             return
         }
+        if (action === "duo") {
+            openPage("duo")
+            return
+        }
         pendingAction = action
         closing = true
         if (reveal.progress === 0) Qt.callLater(root.finishAction)
@@ -119,6 +123,7 @@ FocusScope {
     function openPage(name) {
         page = name
         if (name === "controllers") controllersPage.focusFirst()
+        else if (name === "duo") valkyrDuoPage.focusFirst()
         else controllersRow.forceActiveFocus()
     }
     function clockText() {
@@ -132,13 +137,14 @@ FocusScope {
         return (hours > 0 ? hours + ":" : "") + String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0")
     }
 
+    readonly property var duoCtrl: typeof ValkyrDuo !== "undefined" ? ValkyrDuo : null
     readonly property var mainItems: [backButton, microphoneTile, antiAfkTile, statsTile, fullscreenTile,
-        frameGenerationTile, controllersRow, inviteRow, consoleRow, pointerLockRow, endRow]
+        frameGenerationTile, valkyrDuoRow, controllersRow, inviteRow, consoleRow, pointerLockRow, endRow]
     // Index tables for the quick-toggle grid (2 columns, the fifth tile alone in its row):
     // [up, down, left, right]; -1 keeps focus.
     readonly property var gridMoves: [
         [-1, 1, -1, -1], [0, 3, -1, 2], [0, 4, 1, -1], [1, 5, -1, 4], [2, 5, 3, -1],
-        [3, 6, -1, -1], [5, 7, -1, -1], [6, 8, -1, -1], [7, 9, -1, -1], [8, 10, -1, -1], [9, -1, -1, -1]
+        [3, 6, -1, -1], [5, 7, -1, -1], [6, 8, -1, -1], [7, 9, -1, -1], [8, 10, -1, -1], [9, 11, -1, -1], [10, -1, -1, -1]
     ]
     function usable(item) { return item && item.visible && item.enabled }
     function focusMain(index) {
@@ -302,7 +308,7 @@ FocusScope {
     }
     MotionProgress {
         id: pageMotion
-        shown: root.page === "controllers"
+        shown: root.page === "controllers" || root.page === "duo"
         enterDuration: 220
         exitDuration: 180
     }
@@ -640,6 +646,23 @@ FocusScope {
                     }
 
                     MenuRow {
+                        id: valkyrDuoRow
+                        objectName: "streamValkyrDuoRow"
+                        glyph: "desktop-coop.svg"
+                        title: "Valkyr Duo"
+                        subtitle: (root.duoCtrl && root.duoCtrl.active)
+                            ? (root.duoCtrl.guestConnected
+                                ? qsTr("En vivo con %1 · %2").arg(root.duoCtrl.guestName || qsTr("Invitado")).arg(root.duoCtrl.mode.toUpperCase())
+                                : qsTr("Sala %1 abierta · Esperando invitado").arg(root.duoCtrl.roomCode))
+                            : qsTr("Juega en pareja · Relevo, Copiloto o Jugador 2")
+                        detail: (root.duoCtrl && root.duoCtrl.active)
+                            ? (root.duoCtrl.guestConnected ? qsTr("EN VIVO") : root.duoCtrl.roomCode)
+                            : qsTr("NUEVO")
+                        detailColor: (root.duoCtrl && root.duoCtrl.active) ? "#6EE7B7" : "#FF3B5C"
+                        drillIn: true
+                        onClicked: root.runAction("duo")
+                    }
+                    MenuRow {
                         id: controllersRow
                         objectName: "streamControllersRow"
                         glyph: "desktop-gamepad.svg"
@@ -742,8 +765,22 @@ FocusScope {
             x: (1 - pageMotion.progress) * drawer.width
             width: drawer.width
             height: drawer.height
-            visible: pageMotion.progress > 0
+            visible: pageMotion.progress > 0 && root.page === "controllers"
             active: root.opened && root.page === "controllers"
+            enabled: active
+            focus: active
+            controllerHints: root.controllerHints
+            onBackRequested: root.openPage("main")
+            onResumeRequested: root.runAction("resume")
+        }
+
+        DesktopValkyrDuoPage {
+            id: valkyrDuoPage
+            x: (1 - pageMotion.progress) * drawer.width
+            width: drawer.width
+            height: drawer.height
+            visible: pageMotion.progress > 0 && root.page === "duo"
+            active: root.opened && root.page === "duo"
             enabled: active
             focus: active
             controllerHints: root.controllerHints

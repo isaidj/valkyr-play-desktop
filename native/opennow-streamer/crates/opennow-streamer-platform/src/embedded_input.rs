@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::{CapturedInput, CapturedInputQueue, MouseSettings};
+use crate::{CapturedInput, CapturedInputQueue, DuoInputArbiter, MouseSettings};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmbeddedLocalAction {
@@ -15,6 +15,7 @@ pub struct EmbeddedInputCapture {
     queue: Arc<CapturedInputQueue>,
     active: AtomicBool,
     gamepads: Mutex<[Option<u16>; 4]>,
+    duo_arbiter: Arc<DuoInputArbiter>,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     raw: Mutex<Option<crate::linux_xinput::LinuxXInputController>>,
     #[cfg(target_os = "windows")]
@@ -23,16 +24,45 @@ pub struct EmbeddedInputCapture {
 
 impl EmbeddedInputCapture {
     pub fn new(queue: Arc<CapturedInputQueue>) -> Self {
+        Self::with_duo_arbiter(queue, Arc::new(DuoInputArbiter::new()))
+    }
+
+    pub fn with_duo_arbiter(
+        queue: Arc<CapturedInputQueue>,
+        duo_arbiter: Arc<DuoInputArbiter>,
+    ) -> Self {
         Self {
             queue,
             active: AtomicBool::new(false),
             gamepads: Mutex::new([None; 4]),
+            duo_arbiter,
             #[cfg(any(any(target_os = "linux", target_os = "freebsd"), target_os = "windows"))]
             raw: Mutex::new(None),
         }
     }
 
+    pub fn duo_arbiter(&self) -> Arc<DuoInputArbiter> {
+        Arc::clone(&self.duo_arbiter)
+    }
+
+    /// Injects already-arbitrated Valkyr Duo Guest or release inputs into the active stream queue.
+    pub fn submit_duo_input(&self, input: CapturedInput) {
+        self.submit_internal(input, false);
+    }
+
     pub fn submit(&self, input: CapturedInput) {
+        self.submit_internal(input, true);
+    }
+
+    fn submit_internal(&self, input: CapturedInput, from_host: bool) {
+        let input = if from_host {
+            let Some(filtered) = self.duo_arbiter.filter_host_input(input) else {
+                return;
+            };
+            filtered
+        } else {
+            input
+        };
         let mut gamepads = self
             .gamepads
             .lock()

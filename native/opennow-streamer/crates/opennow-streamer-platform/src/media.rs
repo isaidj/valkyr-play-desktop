@@ -972,8 +972,19 @@ impl MediaSink {
             MediaCodec::H264 | MediaCodec::H265 | MediaCodec::Av1 | MediaCodec::Opus { .. } => {
                 self.shared.recording_tap.publish(&frame);
                 self.shared.replay_tap.publish(&frame);
+                crate::duo_tap::publish_if_active(&frame);
             }
             MediaCodec::Unsupported(_) => {}
+        }
+        if matches!(
+            frame.codec,
+            MediaCodec::H264 | MediaCodec::H265 | MediaCodec::Av1
+        ) && crate::duo_tap::take_keyframe_request()
+        {
+            let _ = self.shared.feedback.send(MediaFeedback::RequestKeyframe {
+                mid: frame.mid.clone(),
+                reason: "valkyr-duo guest requested keyframe".to_owned(),
+            });
         }
         match frame.codec {
             MediaCodec::H264 | MediaCodec::H265 | MediaCodec::Av1 => self.push_video(frame),
