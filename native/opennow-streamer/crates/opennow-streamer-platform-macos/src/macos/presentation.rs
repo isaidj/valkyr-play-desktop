@@ -109,7 +109,7 @@ impl PresenterHandle {
                         }
                         // Start presenting on the first decoded frame and drop stale backlog if
                         // network bursts push more than 2 frames ahead of scanout.
-                        if !primed && worker_queue.is_empty() {
+                        if !primed && worker_queue.len() < 1 {
                             continue;
                         }
                         let mut frame = match worker_queue.pop_now() {
