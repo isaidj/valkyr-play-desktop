@@ -11,6 +11,7 @@ use opennow_streamer_platform::{
     MediaVideoCodec, StreamShortcutBindings,
 };
 use opennow_streamer_transport::valkyr_duo_rtc::{
+    DUO_INPUT_STREAM_ID,
     DuoGuestRtcEvent, DuoMediaCodec, ValkyrDuoRtcGuest,
 };
 use serde_json::{Value, json};
@@ -428,14 +429,27 @@ fn send_ws_json(ws: &mut WebSocket<MaybeTlsStream<TcpStream>>, payload: &Value) 
     let _ = ws.send(Message::Text(payload.to_string().into()));
 }
 
+static GAMEPAD_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn send_guest_control(
     ws: &mut WebSocket<MaybeTlsStream<TcpStream>>,
     rtc_guest: &mut Option<ValkyrDuoRtcGuest>,
     payload: &Value,
 ) {
+    let kind = payload.get("type").and_then(Value::as_str).unwrap_or("");
+    // Full gamepad states and relative mouse moves are superseded by the next message, so they use the
+    // unordered input channel; key/button events stay reliable so a lost release can't stick a key.
+    // A neutral pad (everything released) goes reliable too: if it were lost the last press would stick.
+    let neutral_pad = kind == "gamepad"
+        && ["buttons", "lt", "rt", "lx", "ly", "rx", "ry"].iter().all(|k| payload.get(*k).and_then(Value::as_i64).unwrap_or(0) == 0);
+    let continuous = matches!(kind, "gamepad" | "mouse_rel") && !neutral_pad;
+    let mut payload = payload.clone();
+    if kind == "gamepad" {
+        payload["seq"] = json!(GAMEPAD_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1);
+    }
     let text = payload.to_string();
     if let Some(rtc) = rtc_guest.as_mut()
-        && rtc.send_text(&text)
+        && (if continuous { rtc.send_input(&text) } else { rtc.send_text(&text) })
     {
         return;
     }
@@ -1225,6 +1239,13 @@ fn handle_host_message(
                 "label": label,
                 "sender": "host",
             }));
+        }
+        "host_caps" => {
+            if msg.get("inputChannel").and_then(Value::as_u64) == Some(u64::from(DUO_INPUT_STREAM_ID))
+                && let Some(rtc) = rtc_guest.as_mut()
+            {
+                rtc.confirm_input_channel();
+            }
         }
         "ping" => {
             let ts = msg.get("ts").and_then(Value::as_u64).unwrap_or_else(now_epoch_ms);

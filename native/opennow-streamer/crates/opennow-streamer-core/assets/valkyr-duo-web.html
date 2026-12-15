@@ -1113,6 +1113,8 @@ const state = {
   ws: null,
   pc: null,
   dc: null,
+  inputDc: null,
+  inputReady: false,
   iceServers: [],
   pendingIce: [],
   hostConnected: false,
@@ -1265,8 +1267,24 @@ function updateDuoHud(announceChange = false, prevDuo = null) {
   }
 }
 
+function isNeutralPad(p) {
+  return !p.buttons && !p.lt && !p.rt && !p.lx && !p.ly && !p.rx && !p.ry;
+}
+
 function sendControl(payload) {
   const raw = JSON.stringify(payload);
+  // Full gamepad states and relative mouse moves are superseded by the next message: send them on the
+  // unordered, no-retransmit channel so a lost packet never stalls the inputs behind it. A neutral pad
+  // stays reliable so a lost "release" can't leave a button held.
+  const continuous = (payload.type === "gamepad" && !isNeutralPad(payload)) || payload.type === "mouse_rel";
+  if (continuous && state.inputReady && state.inputDc && state.inputDc.readyState === "open") {
+    try {
+      state.inputDc.send(raw);
+      return;
+    } catch {
+      // Fall through to the reliable channel
+    }
+  }
   if (state.dc && state.dc.readyState === "open") {
     try {
       state.dc.send(raw);
@@ -1311,6 +1329,14 @@ function ensurePeerConnection() {
     ],
     bundlePolicy: "max-bundle",
   });
+  // Pre-negotiated (never announced) input channel on SCTP stream 42: unordered, no retransmits.
+  // Used only after the host confirms it with "host_caps", so older hosts keep getting input reliably.
+  state.inputReady = false;
+  try {
+    state.inputDc = pc.createDataChannel("valkyr-input", { negotiated: true, id: 42, ordered: false, maxRetransmits: 0 });
+  } catch {
+    state.inputDc = null;
+  }
   state.pc = pc;
 
   pc.onicecandidate = (ev) => {
@@ -1470,6 +1496,10 @@ function handleDuoMessage(msg) {
       break;
     }
 
+    case "host_caps": {
+      state.inputReady = msg.inputChannel === 42;
+      break;
+    }
     case "duo_state": {
       const prev = { ...state.duo };
       state.duo = { ...state.duo, ...msg };

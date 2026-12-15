@@ -7,6 +7,7 @@ use str0m::channel::ChannelId;
 use str0m::format::Codec;
 use str0m::media::{Direction, Frequency, KeyframeRequestKind, MediaKind, MediaTime, Mid, Pt};
 use str0m::net::{Protocol, Receive};
+use str0m::channel::{ChannelConfig, Reliability};
 use str0m::rtp::Extension;
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 
@@ -18,6 +19,24 @@ const DUO_VIDEO_SEND_BUFFER: usize = 6000;
 const PLAYOUT_DELAY_EXT_ID: u8 = 6;
 /// Upper bound we ask the guest's jitter buffer to respect; WebRTC receivers otherwise grow it freely.
 const DUO_MAX_PLAYOUT_DELAY_MS: u64 = 40;
+/// Unordered, no-retransmit channel for continuous input (full gamepad states, relative mouse moves).
+/// A lost packet is superseded by the next one, so it never stalls the inputs queued behind it the way
+/// the reliable control channel does on lossy Wi-Fi.
+pub const DUO_INPUT_CHANNEL: &str = "valkyr-input";
+/// The input channel is negotiated out-of-band on this SCTP stream id: both peers create it themselves
+/// and it is never announced, so older guests (which treat any announced channel as the control
+/// channel) are unaffected. Guests only use it after the host confirms it with `host_caps`.
+pub const DUO_INPUT_STREAM_ID: u16 = 42;
+
+fn input_channel_config() -> ChannelConfig {
+    ChannelConfig {
+        label: DUO_INPUT_CHANNEL.to_owned(),
+        ordered: false,
+        reliability: Reliability::MaxRetransmits { retransmits: 0 },
+        negotiated: Some(DUO_INPUT_STREAM_ID),
+        ..Default::default()
+    }
+}
 
 fn duo_rtc_config() -> RtcConfig {
     let mut config = RtcConfig::new()
@@ -149,6 +168,7 @@ pub struct ValkyrDuoRtcHost {
     audio_pt: Option<Pt>,
     channel_id: Option<ChannelId>,
     channel_open: bool,
+    input_channel_id: Option<ChannelId>,
     ice_connected: bool,
     waiting_for_keyframe: bool,
     video_base_ts: Option<u64>,
@@ -221,6 +241,7 @@ impl ValkyrDuoRtcHost {
         let (offer, pending) = changes
             .apply()
             .ok_or_else(|| "str0m failed to produce SDP offer".to_owned())?;
+        let input_channel_id = rtc.direct_api().create_data_channel(input_channel_config());
 
         Ok((
             Self {
@@ -234,6 +255,7 @@ impl ValkyrDuoRtcHost {
                 audio_pt: None,
                 channel_id: Some(channel_id),
                 channel_open: false,
+                input_channel_id: Some(input_channel_id),
                 ice_connected: false,
                 waiting_for_keyframe: true,
                 video_base_ts: None,
@@ -443,10 +465,14 @@ impl ValkyrDuoRtcHost {
                         }
                         _ => {}
                     },
-                    Event::ChannelOpen(cid, _) => {
-                        self.channel_id = Some(cid);
-                        self.channel_open = true;
-                        events.push(DuoRtcEvent::DataChannelOpen);
+                    Event::ChannelOpen(cid, label) => {
+                        if self.input_channel_id == Some(cid) || label == DUO_INPUT_CHANNEL {
+                            self.input_channel_id = Some(cid);
+                        } else {
+                            self.channel_id = Some(cid);
+                            self.channel_open = true;
+                            events.push(DuoRtcEvent::DataChannelOpen);
+                        }
                     }
                     Event::ChannelClose(cid) => {
                         if self.channel_id == Some(cid) {
@@ -500,6 +526,8 @@ pub struct ValkyrDuoRtcGuest {
     video_mid: Option<Mid>,
     channel_id: Option<ChannelId>,
     channel_open: bool,
+    input_channel_id: Option<ChannelId>,
+    input_confirmed: bool,
     ice_connected: bool,
     video_reference_ready: bool,
     last_keyframe_req: Option<Instant>,
@@ -557,6 +585,7 @@ impl ValkyrDuoRtcGuest {
             .sdp_api()
             .accept_offer(offer)
             .map_err(|e| format!("failed to create Guest SDP answer: {e}"))?;
+        let input_channel_id = Some(rtc.direct_api().create_data_channel(input_channel_config()));
 
         Ok((
             Self {
@@ -566,6 +595,8 @@ impl ValkyrDuoRtcGuest {
                 video_mid: None,
                 channel_id: None,
                 channel_open: false,
+                input_channel_id,
+                input_confirmed: false,
                 ice_connected: false,
                 video_reference_ready: false,
                 last_keyframe_req: None,
@@ -610,6 +641,24 @@ impl ValkyrDuoRtcGuest {
         } else {
             false
         }
+    }
+
+    /// Sends continuous input on the unordered channel when it is open; falls back to the control
+    /// channel (older hosts don't create it).
+    /// The host said it listens on the input channel (`host_caps`); until then input stays reliable.
+    pub fn confirm_input_channel(&mut self) {
+        self.input_confirmed = true;
+    }
+
+    pub fn send_input(&mut self, text: &str) -> bool {
+        if self.input_confirmed
+            && let Some(cid) = self.input_channel_id
+            && let Some(mut chan) = self.rtc.channel(cid)
+            && chan.write(false, text.as_bytes()).is_ok()
+        {
+            return true;
+        }
+        self.send_text(text)
     }
 
     pub fn request_keyframe(&mut self) {
@@ -689,14 +738,21 @@ impl ValkyrDuoRtcGuest {
                             self.video_mid = Some(added.mid);
                         }
                     }
-                    Event::ChannelOpen(cid, _) => {
-                        self.channel_id = Some(cid);
-                        self.channel_open = true;
-                        events.push(DuoGuestRtcEvent::DataChannelOpen);
+                    Event::ChannelOpen(cid, label) => {
+                        if self.input_channel_id == Some(cid) || label == DUO_INPUT_CHANNEL {
+                            self.input_channel_id = Some(cid);
+                        } else {
+                            self.channel_id = Some(cid);
+                            self.channel_open = true;
+                            events.push(DuoGuestRtcEvent::DataChannelOpen);
+                        }
                     }
                     Event::ChannelClose(cid) => {
                         if self.channel_id == Some(cid) {
                             self.channel_open = false;
+                        }
+                        if self.input_channel_id == Some(cid) {
+                            self.input_channel_id = None;
                         }
                     }
                     Event::ChannelData(data) => {
@@ -771,6 +827,37 @@ mod tests {
 
         let parsed = parse_stun_binding_response(&pkt, &tx_id).unwrap();
         assert_eq!(parsed, SocketAddr::new(IpAddr::V4(ip), port));
+    }
+
+    #[test]
+    fn duo_rtc_input_channel_carries_pad_states_after_host_confirms() {
+        let (mut host, offer) = ValkyrDuoRtcHost::create_offer(false).expect("offer");
+        let (mut guest, answer) = ValkyrDuoRtcGuest::accept_offer(&offer, false).expect("answer");
+        host.accept_answer(&answer).expect("accept answer");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let (mut control_ok, mut input_ok, mut sent_control, mut sent_input) = (false, false, false, false);
+        while Instant::now() < deadline && !(control_ok && input_ok) {
+            for ev in host.poll() {
+                if let DuoRtcEvent::DataChannelMessage(txt) = ev {
+                    if txt == "control" { control_ok = true; }
+                    if txt == "pad-1" { input_ok = true; }
+                }
+            }
+            let _ = guest.poll();
+            if guest.is_data_channel_open() && !sent_control {
+                sent_control = guest.send_text("control");
+                guest.confirm_input_channel();
+            }
+            if sent_control && host.is_data_channel_open() && !input_ok {
+                sent_input = guest.send_input("pad-1") || sent_input;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(control_ok, "the reliable control channel must keep working");
+        assert!(sent_input && input_ok, "a pad state sent on the pre-negotiated input channel must reach the host");
+        // The host must still send control messages on the control channel, not the input one.
+        assert!(host.send_text("still-control"));
     }
 
     #[test]

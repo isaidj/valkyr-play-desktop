@@ -10,6 +10,7 @@ use opennow_streamer_platform::{
     MediaCodec, duo_tap,
 };
 use opennow_streamer_transport::valkyr_duo_rtc::{
+    DUO_INPUT_STREAM_ID,
     DuoMediaCodec, DuoRtcEvent, ValkyrDuoRtcHost, discover_lan_ipv4,
 };
 use serde_json::{Value, json};
@@ -503,6 +504,7 @@ fn run_duo_host_loop(
     let mut last_ping_at = Instant::now();
     let mut last_watchdog_at = Instant::now();
     let mut keyframe_gate = KeyframeGate::new();
+    let mut last_gamepad_seq: Option<u64> = None;
 
     'main: loop {
         // 1. Handle local Qt/Host commands
@@ -835,9 +837,17 @@ fn run_duo_host_loop(
             let mut dc_messages = Vec::new();
             for ev in rtc_events {
                 match ev {
-                    DuoRtcEvent::IceConnected | DuoRtcEvent::DataChannelOpen => {
+                    DuoRtcEvent::IceConnected => {
                         status_dirty = true;
+                        last_gamepad_seq = None;
                         duo_tap::request_keyframe();
+                    }
+                    DuoRtcEvent::DataChannelOpen => {
+                        status_dirty = true;
+                        last_gamepad_seq = None;
+                        duo_tap::request_keyframe();
+                        // Tell new guests the unordered input channel exists; old guests ignore it.
+                        rtc.send_text(&json!({ "type": "host_caps", "inputChannel": DUO_INPUT_STREAM_ID }).to_string());
                     }
                     DuoRtcEvent::IceDisconnected => {
                         status_dirty = true;
@@ -861,6 +871,11 @@ fn run_duo_host_loop(
             }
             for txt in dc_messages {
                 if let Ok(msg) = serde_json::from_str::<Value>(&txt) {
+                    if msg.get("type").and_then(Value::as_str) == Some("gamepad")
+                        && !accept_gamepad_seq(&mut last_gamepad_seq, msg.get("seq").or_else(|| msg.get("s")).and_then(Value::as_u64))
+                    {
+                        continue;
+                    }
                     handle_guest_control_message(
                         &msg,
                         &arbiter,
@@ -1118,6 +1133,20 @@ fn handle_guest_control_message<F>(
     }
 }
 
+/// Gamepad states travel on an unordered channel and each carries the full pad, so a state older than
+/// the last one applied is stale. A large jump back means the guest restarted its counter.
+fn accept_gamepad_seq(last: &mut Option<u64>, seq: Option<u64>) -> bool {
+    const RESTART_GAP: u64 = 256;
+    let Some(seq) = seq else { return true };
+    match *last {
+        Some(prev) if seq <= prev && prev - seq < RESTART_GAP => false,
+        _ => {
+            *last = Some(seq);
+            true
+        }
+    }
+}
+
 /// Paces keyframe (IDR) requests to GFN: guest PLIs can arrive in bursts on lossy Wi-Fi, and while
 /// video is held back waiting for a keyframe we ask again if none came.
 struct KeyframeGate {
@@ -1153,6 +1182,19 @@ impl KeyframeGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gamepad_seq_drops_stale_reordered_states() {
+        let mut last = None;
+        assert!(accept_gamepad_seq(&mut last, Some(1)));
+        assert!(accept_gamepad_seq(&mut last, Some(3)));
+        assert!(!accept_gamepad_seq(&mut last, Some(2)), "an older state arriving late must be ignored");
+        assert!(!accept_gamepad_seq(&mut last, Some(3)), "duplicates are ignored");
+        assert!(accept_gamepad_seq(&mut last, None), "old guests without seq still work");
+        last = Some(5000);
+        assert!(accept_gamepad_seq(&mut last, Some(1)), "a big jump back means the guest reconnected and restarted");
+        assert!(accept_gamepad_seq(&mut last, Some(2)));
+    }
 
     #[test]
     fn keyframe_gate_rate_limits_guest_requests() {
