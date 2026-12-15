@@ -53,6 +53,11 @@ class ValkyrDuoController final : public QObject
     Q_PROPERTY(QString guestHostChar READ guestHostChar NOTIFY guestStateChanged)
     Q_PROPERTY(QString guestGuestChar READ guestGuestChar NOTIFY guestStateChanged)
     Q_PROPERTY(bool guestHasVideo READ guestHasVideo NOTIFY guestStateChanged)
+    // Last room this guest joined (offered as "Reconectar" for 12 h) and automatic reconnection.
+    Q_PROPERTY(QString lastGuestCode READ lastGuestCode NOTIFY guestStateChanged)
+    Q_PROPERTY(QString lastGuestHost READ lastGuestHost NOTIFY guestStateChanged)
+    Q_PROPERTY(bool lastGuestFresh READ lastGuestFresh NOTIFY guestStateChanged)
+    Q_PROPERTY(bool guestReconnecting READ guestReconnecting NOTIFY guestStateChanged)
     Q_PROPERTY(bool guestControllerOnly READ guestControllerOnly NOTIFY guestStateChanged)
     Q_PROPERTY(bool guestAllowKbMouse READ guestAllowKbMouse NOTIFY guestStateChanged)
     Q_PROPERTY(bool guestCanControl READ guestCanControl NOTIFY guestStateChanged)
@@ -103,6 +108,10 @@ public:
     [[nodiscard]] QString guestHostChar() const { return m_guestHostChar; }
     [[nodiscard]] QString guestGuestChar() const { return m_guestGuestChar; }
     [[nodiscard]] bool guestHasVideo() const { return m_guestHasVideo; }
+    [[nodiscard]] QString lastGuestCode() const { return m_lastGuestCode; }
+    [[nodiscard]] QString lastGuestHost() const { return m_lastGuestHost; }
+    [[nodiscard]] bool lastGuestFresh() const;
+    [[nodiscard]] bool guestReconnecting() const { return m_guestReconnecting; }
     [[nodiscard]] bool guestControllerOnly() const { return m_guestControllerOnly; }
     [[nodiscard]] bool guestAllowKbMouse() const { return m_guestAllowKbMouse; }
     [[nodiscard]] bool guestCanControl() const { return m_guestCanControl; }
@@ -135,6 +144,8 @@ public:
     // Native in-app Guest actions
     Q_INVOKABLE void openGuestLobby(const QString &initialCodeOrLink = {});
     Q_INVOKABLE void closeGuestLobby();
+    Q_INVOKABLE bool rejoinLastGuest();
+    Q_INVOKABLE void cancelGuestReconnect();
     Q_INVOKABLE bool joinGuest(const QString &codeOrInvite, bool controllerOnly = false);
     Q_INVOKABLE bool leaveGuest();
     Q_INVOKABLE bool guestRequestControl();
@@ -193,6 +204,17 @@ private:
     QString m_bannerAccent = QStringLiteral("#10B981");
     QTimer m_bannerTimer;
     QTimer m_requestTimer;
+    QTimer m_guestReconnectTimer;
+    QString m_lastGuestCode;
+    QString m_lastGuestHost;
+    qint64 m_lastGuestAtMs = 0;
+    bool m_guestUserLeft = false;
+    bool m_guestWasActive = false;
+    bool m_guestReconnecting = false;
+    int m_guestReconnectAttempts = 0;
+    void rememberGuestRoom();
+    void startGuestReconnect();
+    void stopGuestReconnect();
 
     // Native in-app Guest state
     bool m_guestScreenOpen = false;

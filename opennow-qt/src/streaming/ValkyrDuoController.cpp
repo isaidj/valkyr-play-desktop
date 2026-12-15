@@ -6,6 +6,7 @@
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <QJsonArray>
+#include <QDateTime>
 #include <QSettings>
 #include <QUrl>
 
@@ -16,6 +17,17 @@ using namespace Qt::StringLiterals;
 ValkyrDuoController::ValkyrDuoController(NativeStreamRuntime *runtime, QObject *parent)
     : QObject(parent)
 {
+    // An unexpected drop (Wi-Fi blip, host app restart) retries the last room for ~30 s.
+    m_guestReconnectTimer.setInterval(4000);
+    QObject::connect(&m_guestReconnectTimer, &QTimer::timeout, this, [this] {
+        if (m_guestUserLeft || m_guestActive || ++m_guestReconnectAttempts > 8) {
+            stopGuestReconnect();
+            return;
+        }
+        if (!m_guestConnecting)
+            joinGuest(m_lastGuestCode, m_guestControllerOnly);
+    });
+
     m_bannerTimer.setSingleShot(true);
     m_bannerTimer.setInterval(2600);
     QObject::connect(&m_bannerTimer, &QTimer::timeout, this, [this] {
@@ -66,6 +78,63 @@ void ValkyrDuoController::loadConfig()
         m_guestNickname = savedGuestNick;
     m_hostChar = settings.value(u"hostChar"_s).toString().trimmed();
     m_guestChar = settings.value(u"guestChar"_s).toString().trimmed();
+    m_lastGuestCode = settings.value(u"lastGuestCode"_s).toString().trimmed();
+    m_lastGuestHost = settings.value(u"lastGuestHost"_s).toString().trimmed();
+    m_lastGuestAtMs = settings.value(u"lastGuestAtMs"_s).toLongLong();
+}
+
+bool ValkyrDuoController::lastGuestFresh() const
+{
+    constexpr qint64 maxAgeMs = 12LL * 60 * 60 * 1000;
+    const auto age = QDateTime::currentMSecsSinceEpoch() - m_lastGuestAtMs;
+    return !m_lastGuestCode.isEmpty() && !m_relayUrl.isEmpty() && age >= 0 && age <= maxAgeMs;
+}
+
+void ValkyrDuoController::rememberGuestRoom()
+{
+    if (m_guestRoomCode.isEmpty())
+        return;
+    m_lastGuestCode = m_guestRoomCode;
+    m_lastGuestHost = m_guestHostName;
+    m_lastGuestAtMs = QDateTime::currentMSecsSinceEpoch();
+    QSettings settings(u"ValkyrPlay"_s, u"ValkyrDuo"_s);
+    settings.setValue(u"lastGuestCode"_s, m_lastGuestCode);
+    settings.setValue(u"lastGuestHost"_s, m_lastGuestHost);
+    settings.setValue(u"lastGuestAtMs"_s, m_lastGuestAtMs);
+}
+
+bool ValkyrDuoController::rejoinLastGuest()
+{
+    if (!lastGuestFresh())
+        return false;
+    return joinGuest(m_lastGuestCode, m_guestControllerOnly);
+}
+
+void ValkyrDuoController::startGuestReconnect()
+{
+    if (m_guestUserLeft || !lastGuestFresh() || m_guestReconnecting)
+        return;
+    m_guestReconnecting = true;
+    m_guestReconnectAttempts = 0;
+    m_guestReconnectTimer.start();
+    emit guestStateChanged();
+}
+
+void ValkyrDuoController::stopGuestReconnect()
+{
+    m_guestReconnectTimer.stop();
+    if (m_guestReconnecting) {
+        m_guestReconnecting = false;
+        emit guestStateChanged();
+    }
+}
+
+void ValkyrDuoController::cancelGuestReconnect()
+{
+    m_guestUserLeft = true;
+    stopGuestReconnect();
+    if (m_guestActive || m_guestConnecting)
+        leaveGuest();
 }
 
 void ValkyrDuoController::saveConfig() const
@@ -330,6 +399,8 @@ void ValkyrDuoController::openGuestLobby(const QString &initialCodeOrLink)
 
 void ValkyrDuoController::closeGuestLobby()
 {
+    m_guestUserLeft = true;
+    stopGuestReconnect();
     if (m_guestActive || m_guestConnecting) {
         leaveGuest();
     }
@@ -500,6 +571,12 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
         m_guestCanControl = event.value(u"canControl"_s).toBool(false);
         m_guestHasVideo = event.value(u"hasVideo"_s).toBool(false);
         m_guestTransportPath = event.value(u"transportPath"_s).toString(u"wss"_s);
+        if (m_guestActive && m_guestHostConnected) {
+            m_guestWasActive = true;
+            m_guestUserLeft = false;
+            rememberGuestRoom();
+            stopGuestReconnect();
+        }
         if (m_guestCanControl) {
             m_guestPendingRequest = false;
         }
@@ -545,6 +622,8 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
         m_guestHasVideo = false;
         m_guestCanControl = false;
         setError(event.value(u"message"_s).toString());
+        if (m_guestWasActive && !m_guestUserLeft)
+            startGuestReconnect();
         emit guestStateChanged();
     } else if (kind == u"stopped"_s) {
         m_guestConnecting = false;
@@ -555,6 +634,8 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
         m_guestPendingRequest = false;
         m_guestRttMs = -1;
         setLaserMode(false);
+        if (m_guestWasActive && !m_guestUserLeft)
+            startGuestReconnect();
         emit guestStateChanged();
         emit guestRttChanged();
     }

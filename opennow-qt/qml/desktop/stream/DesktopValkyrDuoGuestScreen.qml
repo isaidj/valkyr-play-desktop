@@ -10,6 +10,8 @@ FocusScope {
     objectName: "desktopValkyrDuoGuestScreen"
     readonly property var duo: typeof ValkyrDuo !== "undefined" ? ValkyrDuo : null
     readonly property bool inSession: Boolean(duo && (duo.guestActive || duo.guestConnecting))
+    // Leaving mid-game asks first; see the confirmation card at the end of this file.
+    property bool confirmLeave: false
     visible: Boolean(duo && duo.guestScreenOpen)
     focus: visible
 
@@ -201,6 +203,48 @@ FocusScope {
                         font.family: DesktopTokens.bodyFont
                         font.pixelSize: DesktopTokens.px(12)
                         wrapMode: Text.WordWrap
+                    }
+
+                    // Back to the last room, one tap (remembered for 12 h).
+                    Rectangle {
+                        objectName: "duoGuestResumeCard"
+                        width: parent.width
+                        height: DesktopTokens.px(66)
+                        radius: DesktopTokens.px(14)
+                        color: "#1D2540"
+                        visible: Boolean(root.duo && root.duo.lastGuestFresh && !root.duo.guestReconnecting)
+                        Column {
+                            anchors.left: parent.left
+                            anchors.leftMargin: DesktopTokens.px(14)
+                            anchors.right: resumeButton.left
+                            anchors.rightMargin: DesktopTokens.px(10)
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: DesktopTokens.px(2)
+                            Text {
+                                text: qsTr("Tu última partida")
+                                color: "#98A2BD"
+                                font.family: DesktopTokens.bodyFont
+                                font.pixelSize: DesktopTokens.px(11)
+                            }
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: root.duo ? qsTr("Sala de %1 · %2").arg(root.duo.lastGuestHost || qsTr("tu anfitrión")).arg(root.duo.lastGuestCode) : ""
+                                color: "#F5F7FF"
+                                font.family: DesktopTokens.bodyFont
+                                font.pixelSize: DesktopTokens.px(14)
+                                font.weight: Font.Bold
+                            }
+                        }
+                        DesktopButton {
+                            id: resumeButton
+                            anchors.right: parent.right
+                            anchors.rightMargin: DesktopTokens.px(12)
+                            anchors.verticalCenter: parent.verticalCenter
+                            primary: true
+                            text: qsTr("Reconectar")
+                            onClicked: if (root.duo) root.duo.rejoinLastGuest()
+                        }
                     }
 
                     TextField {
@@ -838,7 +882,7 @@ FocusScope {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: if (root.duo) root.duo.closeGuestLobby()
+                        onClicked: root.confirmLeave = true
                     }
                 }
             }
@@ -869,8 +913,112 @@ FocusScope {
         }
     }
 
+    // Reconnecting after an unexpected drop.
+    Rectangle {
+        objectName: "duoGuestReconnecting"
+        visible: Boolean(root.duo && root.duo.guestReconnecting)
+        z: 60
+        anchors.top: parent.top
+        anchors.topMargin: DesktopTokens.px(18)
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: reconnectRow.implicitWidth + DesktopTokens.px(28)
+        height: DesktopTokens.px(48)
+        radius: height / 2
+        color: "#EE161B2E"
+        border.width: 1
+        border.color: "#3324FFFFFF"
+        Row {
+            id: reconnectRow
+            anchors.centerIn: parent
+            spacing: DesktopTokens.px(12)
+            BusyIndicator { running: parent.parent.visible; width: DesktopTokens.px(22); height: width; anchors.verticalCenter: parent.verticalCenter }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.duo ? qsTr("Reconectando con %1…").arg(root.duo.lastGuestHost || qsTr("el anfitrión")) : ""
+                color: "#F5F7FF"
+                font.family: DesktopTokens.bodyFont
+                font.pixelSize: DesktopTokens.px(14)
+                font.weight: Font.Bold
+            }
+            DesktopButton {
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Cancelar")
+                onClicked: if (root.duo) root.duo.cancelGuestReconnect()
+            }
+        }
+    }
+
+    // "¿Salir de la partida?" — leaving by accident is the most common way to lose a session.
+    Rectangle {
+        objectName: "duoGuestLeaveConfirm"
+        anchors.fill: parent
+        visible: root.confirmLeave && root.inSession
+        z: 80
+        color: "#99000000"
+        MouseArea { anchors.fill: parent; onClicked: root.confirmLeave = false }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(DesktopTokens.px(400), parent.width - DesktopTokens.px(40))
+            height: leaveCol.implicitHeight + DesktopTokens.px(44)
+            radius: DesktopTokens.px(20)
+            color: "#161B2E"
+            border.width: 1
+            border.color: "#24FFFFFF"
+            MouseArea { anchors.fill: parent }
+            Column {
+                id: leaveCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: DesktopTokens.px(22)
+                spacing: DesktopTokens.px(12)
+                Text {
+                    width: parent.width
+                    text: qsTr("¿Salir de la partida?")
+                    color: "#F5F7FF"
+                    font.family: DesktopTokens.displayFont
+                    font.pixelSize: DesktopTokens.px(20)
+                    font.weight: Font.Black
+                }
+                Text {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: qsTr("Podrás volver a entrar con «Reconectar» mientras la sala siga abierta.")
+                    color: "#B8C0D6"
+                    font.family: DesktopTokens.bodyFont
+                    font.pixelSize: DesktopTokens.px(13)
+                }
+                Row {
+                    anchors.right: parent.right
+                    spacing: DesktopTokens.px(10)
+                    DesktopButton {
+                        id: stayButton
+                        text: qsTr("Seguir jugando")
+                        primary: true
+                        onClicked: root.confirmLeave = false
+                    }
+                    DesktopButton {
+                        text: qsTr("Salir")
+                        danger: true
+                        onClicked: {
+                            root.confirmLeave = false
+                            if (root.duo) root.duo.closeGuestLobby()
+                        }
+                    }
+                }
+            }
+        }
+        onVisibleChanged: if (visible) stayButton.forceActiveFocus()
+    }
+
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Escape && !root.inSession && root.duo) {
+        if (event.key !== Qt.Key_Escape || !root.duo)
+            return
+        // In a session Escape belongs to the game (pause menus), so only the HUD "Salir" asks to leave.
+        if (root.confirmLeave) {
+            root.confirmLeave = false
+            event.accepted = true
+        } else if (!root.inSession) {
             root.duo.closeGuestLobby()
             event.accepted = true
         }
