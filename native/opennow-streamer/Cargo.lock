@@ -1650,6 +1650,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "opennow-media-types"
+version = "0.2.0"
+dependencies = [
+ "opennow-streamer-protocol",
+]
+
+[[package]]
 name = "opennow-streamer"
 version = "0.2.0"
 dependencies = [
@@ -1706,6 +1713,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "openh264",
+ "opennow-media-types",
  "opennow-streamer-platform-linux",
  "opennow-streamer-platform-macos",
  "opennow-streamer-platform-windows",
