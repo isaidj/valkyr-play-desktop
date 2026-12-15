@@ -18,7 +18,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       SDL_VERSION: release-3.2.30
-      OPENNOW_BUILD_VERSION: "1.0.11"
+      OPENNOW_BUILD_VERSION: "1.0.12"
       MACOSX_DEPLOYMENT_TARGET: "13.0"
       OPENNOW_MACOS_ARCH: arm64
       OPENNOW_MACOS_HOST_ARCH: x86_64
@@ -137,29 +137,30 @@ jobs:
           ls -la build/qt-packages
           DMG=$(find build/qt-packages -maxdepth 1 -name '*.dmg' -print -quit)
           test -n "$DMG"
-          cp "$DMG" "build/qt-packages/Valkyr-Play-1.0.11-macOS-arm64.dmg"
-          hdiutil verify "build/qt-packages/Valkyr-Play-1.0.11-macOS-arm64.dmg"
-          shasum -a 256 "build/qt-packages/Valkyr-Play-1.0.11-macOS-arm64.dmg" > "build/qt-packages/Valkyr-Play-1.0.11-macOS-arm64.dmg.sha256"
+          cp "$DMG" "build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg"
+          hdiutil verify "build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg"
+          shasum -a 256 "build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg" > "build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg.sha256"
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
           name: Valkyr-Play-macOS-arm64-DMG
           path: |
-            build/qt-packages/Valkyr-Play-1.0.11-macOS-arm64.dmg
-            build/qt-packages/Valkyr-Play-1.0.11-macOS-arm64.dmg.sha256
+            build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg
+            build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg.sha256
           retention-days: 30
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.0.11-valkyr-play"
-          NOTES="Valkyr Play v1.0.11 unifica el modo Anfitrión e Invitado nativo de Valkyr Duo dentro de la misma aplicación para Windows x64 y macOS Apple Silicon: video por hardware (D3D11 / VideoToolbox), audio Opus nativo, soporte SDL3 para mandos Xbox/PlayStation/Switch y teclado+ratón, entrada directa desde el inicio y pantalla de inicio de sesión sin necesitar cuenta de GeForce NOW."
+          TAG="v1.0.12-valkyr-play"
+          NOTES="Valkyr Play v1.0.12: el actualizador integrado ahora busca versiones en los releases de Valkyr Play (antes consultaba OpenNOW oficial y siempre decía que estabas al día). Desde esta versión, Configuración > Updates detecta las nuevas versiones de Valkyr Play. Esta versión hay que instalarla a mano una vez. Incluye los arreglos de Valkyr Duo de la v1.0.11."
           gh release create "$TAG" \
-            --title "Valkyr Play v1.0.11 — Valkyr Duo Nativo (Windows x64 & macOS)" \
+            --title "Valkyr Play v1.0.12 — Actualizador propio" \
+            --target "$GITHUB_SHA" \
             --notes "$NOTES" 2>/dev/null || true
           gh release upload "$TAG" \
-            build/qt-packages/Valkyr-Play-1.0.11-macOS-arm64.dmg \
-            build/qt-packages/Valkyr-Play-1.0.11-macOS-arm64.dmg.sha256 \
+            build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg \
+            build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg.sha256 \
             --clobber

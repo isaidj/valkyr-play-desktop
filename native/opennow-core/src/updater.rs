@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-const RELEASES_URL: &str = "https://api.github.com/repos/OpenCloudGaming/OpenNOW/releases";
-const RELEASES_PAGE: &str = "https://github.com/OpenCloudGaming/OpenNOW/releases";
-const RELEASE_ASSET_PREFIX: &str = "https://github.com/OpenCloudGaming/OpenNOW/releases/download/";
+const RELEASES_URL: &str = "https://api.github.com/repos/isaidj/valkyr-play-desktop/releases";
+const RELEASES_PAGE: &str = "https://github.com/isaidj/valkyr-play-desktop/releases";
+const RELEASE_ASSET_PREFIX: &str = "https://github.com/isaidj/valkyr-play-desktop/releases/download/";
 const MAXIMUM_RELEASE_METADATA_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Clone)]
@@ -259,14 +259,14 @@ impl UpdaterService {
                     });
             state.message = if state.available.is_none() {
                 format!(
-                    "OpenNOW {version} is available; this release has no signed Qt update package for this platform."
+                    "Valkyr Play {version} is available; this release has no signed Qt update package for this platform."
                 )
             } else if embedded_update_key().is_err() {
                 format!(
-                    "OpenNOW {version} is available; this build has no pinned update signing key. Install a signed-update build manually once to enable future automatic updates."
+                    "Valkyr Play {version} is available; this build has no pinned update signing key. Install a signed-update build manually once to enable future automatic updates."
                 )
             } else {
-                format!("OpenNOW {version} is available with signed update metadata.")
+                format!("Valkyr Play {version} is available with signed update metadata.")
             };
         } else {
             let has_release = select_latest_release(&releases, channel).is_some();
@@ -278,7 +278,7 @@ impl UpdaterService {
             state.available_version = None;
             state.available = None;
             state.message = if has_release {
-                "OpenNOW is up to date.".to_owned()
+                "Valkyr Play is up to date.".to_owned()
             } else {
                 format!(
                     "No published releases were found for the {channel} update channel. Try again later."
@@ -343,7 +343,7 @@ impl UpdaterService {
             embedded_update_key()?;
             state.status = "downloading";
             state.transaction = None;
-            state.message = format!("Downloading OpenNOW {}…", available.version);
+            state.message = format!("Downloading Valkyr Play {}…", available.version);
             state.download_progress = Some(DownloadProgress {
                 received_bytes: 0,
                 total_bytes: available.asset.size,
@@ -377,7 +377,7 @@ impl UpdaterService {
                 let mut state = self.state.lock().expect("updater state poisoned");
                 state.status = "downloaded";
                 state.message = format!(
-                    "OpenNOW {} downloaded and verified. Ready to install.",
+                    "Valkyr Play {} downloaded and verified. Ready to install.",
                     downloaded.version
                 );
                 state.downloaded = Some(downloaded);
@@ -454,7 +454,7 @@ impl UpdaterService {
         let state = self.state.lock().expect("updater state poisoned");
         json!({
             "version": state.notes_version,
-            "title": state.notes_version.as_ref().map(|version| format!("OpenNOW {version}")),
+            "title": state.notes_version.as_ref().map(|version| format!("Valkyr Play {version}")),
             "bodyMarkdown": state.notes,
             "releaseUrl": state.release_url
         })
@@ -765,7 +765,7 @@ fn restore_downloaded_status(state: &mut State) {
     if let Some(downloaded) = &state.downloaded {
         state.status = "downloaded";
         state.message = format!(
-            "OpenNOW {} remains downloaded and verified. Ready to install.",
+            "Valkyr Play {} remains downloaded and verified. Ready to install.",
             downloaded.version
         );
     }
@@ -1004,13 +1004,20 @@ fn trusted_asset_url(asset: &Asset) -> bool {
         && !asset.browser_download_url[RELEASE_ASSET_PREFIX.len()..].is_empty()
 }
 
+/// Valkyr Play release tags look like `v1.0.11-valkyr-play`. The fork suffix is a
+/// label, not a semver pre-release, so it is dropped before parsing; otherwise the
+/// stable channel would discard every Valkyr Play release.
+const RELEASE_TAG_SUFFIX: &str = "-valkyr-play";
+
 fn parse_version(value: &str) -> Option<Version> {
-    Version::parse(value.strip_prefix('v').unwrap_or(value)).ok()
+    let value = value.strip_prefix('v').unwrap_or(value);
+    let value = value.strip_suffix(RELEASE_TAG_SUFFIX).unwrap_or(value);
+    Version::parse(value).ok()
 }
 
 fn trusted_release_url(value: &str) -> bool {
     value
-        .strip_prefix("https://github.com/OpenCloudGaming/OpenNOW/releases/")
+        .strip_prefix("https://github.com/isaidj/valkyr-play-desktop/releases/")
         .is_some_and(|suffix| !suffix.is_empty())
 }
 
@@ -1041,6 +1048,16 @@ mod tests {
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD as BASE64;
     use ed25519_dalek::{Signer as _, SigningKey};
+
+    #[test]
+    fn valkyr_release_tags_are_stable_versions() {
+        let current = parse_version("1.0.10").unwrap();
+        let tagged = parse_version("v1.0.11-valkyr-play").unwrap();
+        assert!(tagged.pre.is_empty());
+        assert!(tagged.cmp_precedence(&current).is_gt());
+        assert_eq!(parse_version("v1.0.11"), Some(tagged));
+        assert!(!parse_version("v1.0.12-nightly.5").unwrap().pre.is_empty());
+    }
 
     #[cfg(target_os = "freebsd")]
     #[test]
@@ -1578,7 +1595,7 @@ mod tests {
     fn release(version: &str, prerelease: bool) -> Release {
         Release {
             tag_name: version.to_owned(),
-            html_url: format!("https://github.com/OpenCloudGaming/OpenNOW/releases/tag/{version}"),
+            html_url: format!("https://github.com/isaidj/valkyr-play-desktop/releases/tag/{version}"),
             body: None,
             draft: false,
             prerelease,
@@ -2136,7 +2153,7 @@ mod tests {
     #[test]
     fn update_urls_assets_and_names_are_strictly_scoped() {
         assert!(trusted_release_url(
-            "https://github.com/OpenCloudGaming/OpenNOW/releases/tag/v1.0.0"
+            "https://github.com/isaidj/valkyr-play-desktop/releases/tag/v1.0.0"
         ));
         assert!(!trusted_release_url("https://example.com/releases/tag/v1"));
         assert!(safe_asset_name("OpenNOW-Qt-linux-x64.AppImage"));
