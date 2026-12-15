@@ -64,7 +64,10 @@ pub fn publish_if_active(frame: &EncodedFrame) {
     if matches!(frame.codec, MediaCodec::Unsupported(_)) {
         return;
     }
-    let is_video = matches!(frame.codec, MediaCodec::H264 | MediaCodec::H265 | MediaCodec::Av1);
+    let is_video = matches!(
+        frame.codec,
+        MediaCodec::H264 | MediaCodec::H265 | MediaCodec::Av1
+    );
     if is_video && !frame.contiguous {
         // Packets of this frame were lost on the GFN leg. The host's own decoder conceals that,
         // but forwarding it would corrupt the guest's picture until the next keyframe.
@@ -222,7 +225,10 @@ mod tests {
     static HUB_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn sample_incomplete(seq: u64) -> EncodedFrame {
-        EncodedFrame { contiguous: false, ..sample_frame(seq, false) }
+        EncodedFrame {
+            contiguous: false,
+            ..sample_frame(seq, false)
+        }
     }
 
     #[test]
@@ -233,7 +239,10 @@ mod tests {
         for i in 0..(DUO_MEDIA_QUEUE_CAPACITY as u64 + 1) {
             publish_if_active(&sample_frame(i, i == 0));
         }
-        assert!(take_resync_request(), "dropping a video frame must force the guest to wait for a keyframe");
+        assert!(
+            take_resync_request(),
+            "dropping a video frame must force the guest to wait for a keyframe"
+        );
         assert!(!take_resync_request());
         drop(sub);
     }
@@ -247,9 +256,16 @@ mod tests {
         publish_if_active(&sample_frame(1, true));
         publish_if_active(&sample_incomplete(2));
         let frames = sub.drain_pending();
-        assert_eq!(frames.len(), 1, "an incomplete GFN frame must not reach the guest");
+        assert_eq!(
+            frames.len(),
+            1,
+            "an incomplete GFN frame must not reach the guest"
+        );
         assert!(take_resync_request());
-        assert!(take_keyframe_request(), "an incomplete frame should ask GFN for a fresh keyframe");
+        assert!(
+            take_keyframe_request(),
+            "an incomplete frame should ask GFN for a fresh keyframe"
+        );
         drop(sub);
     }
 

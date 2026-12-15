@@ -5,8 +5,10 @@
 //! input reaches the game.
 
 pub mod arbiter;
+pub mod commands;
 pub mod guest;
 pub mod host;
+pub mod input_packet;
 pub mod media;
 pub mod tap;
 

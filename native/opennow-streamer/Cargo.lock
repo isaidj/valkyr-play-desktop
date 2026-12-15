@@ -1655,6 +1655,7 @@ version = "0.2.0"
 dependencies = [
  "getrandom 0.3.4",
  "opennow-media-types",
+ "opennow-streamer-protocol",
  "opennow-streamer-transport",
  "qrcode",
  "serde_json",

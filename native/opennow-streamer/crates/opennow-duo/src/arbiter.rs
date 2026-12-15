@@ -637,7 +637,13 @@ mod tests {
         // Host input suppressed
         assert!(
             arbiter
-                .filter_host_input(DuoGamepadState { buttons: 0x2000, ..Default::default() }.to_captured_input(0, 1))
+                .filter_host_input(
+                    DuoGamepadState {
+                        buttons: 0x2000,
+                        ..Default::default()
+                    }
+                    .to_captured_input(0, 1)
+                )
                 .is_none()
         );
         // Guest input delivered to slot 0
@@ -646,7 +652,10 @@ mod tests {
 
         // Panic handoff immediately zeroes slot 0 and restores Host turn
         let releases = arbiter.panic_handoff();
-        assert_eq!(releases, vec![DuoGamepadState::NEUTRAL.to_captured_input(0, 1)]);
+        assert_eq!(
+            releases,
+            vec![DuoGamepadState::NEUTRAL.to_captured_input(0, 1)]
+        );
         assert!(arbiter.submit_guest_gamepad(guest_pad, t0).is_none());
     }
 
@@ -714,11 +723,21 @@ mod tests {
         assert!(arbiter.submit_guest_key(0x57, 0x00, true, t0).is_some()); // W
         assert!(
             arbiter
-                .submit_guest_gamepad(DuoGamepadState { buttons: 0x1000, ..Default::default() }, t0)
+                .submit_guest_gamepad(
+                    DuoGamepadState {
+                        buttons: 0x1000,
+                        ..Default::default()
+                    },
+                    t0
+                )
                 .is_some()
         );
 
-        assert!(arbiter.watchdog_tick(t0 + Duration::from_millis(500)).is_empty());
+        assert!(
+            arbiter
+                .watchdog_tick(t0 + Duration::from_millis(500))
+                .is_empty()
+        );
         let releases = arbiter.watchdog_tick(t0 + Duration::from_millis(1600));
         assert!(releases.contains(&DuoGamepadState::NEUTRAL.to_captured_input(0, 1)));
         assert!(releases.contains(&CapturedInput::Key {

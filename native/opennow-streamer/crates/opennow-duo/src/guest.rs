@@ -11,8 +11,7 @@ pub use crate::media::{
 };
 use opennow_media_types::{CapturedInput, EncodedFrame, MediaCodec};
 use opennow_streamer_transport::valkyr_duo_rtc::{
-    DUO_INPUT_STREAM_ID,
-    DuoGuestRtcEvent, DuoMediaCodec, ValkyrDuoRtcGuest,
+    DUO_INPUT_STREAM_ID, DuoGuestRtcEvent, DuoMediaCodec, ValkyrDuoRtcGuest,
 };
 use serde_json::{Value, json};
 use tungstenite::stream::MaybeTlsStream;
@@ -75,7 +74,9 @@ fn is_valid_room_code(code: &str) -> bool {
 }
 
 fn strip_url_trailing_punct(token: &str) -> &str {
-    token.trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ')' | ']' | '>' | '"' | '\'' | '!'))
+    token.trim_end_matches(|c: char| {
+        matches!(c, '.' | ',' | ';' | ')' | ']' | '>' | '"' | '\'' | '!')
+    })
 }
 
 fn extract_origin_and_code_from_url(url: &str) -> Option<ParsedDuoInvite> {
@@ -232,10 +233,7 @@ fn is_local_or_lan_relay(url: &str) -> bool {
     let without_scheme = lower
         .split_once("://")
         .map_or(lower.as_str(), |(_, rest)| rest);
-    let host = without_scheme
-        .split(['/', ':'])
-        .next()
-        .unwrap_or("");
+    let host = without_scheme.split(['/', ':']).next().unwrap_or("");
     if host == "localhost" || host == "127.0.0.1" || host.ends_with(".local") {
         return true;
     }
@@ -258,9 +256,18 @@ pub struct DuoGuestStartConfig {
 #[derive(Debug, Clone)]
 pub enum DuoGuestCommand {
     Stop,
-    RequestControl { message: String },
-    PanicHandoff { reason: String },
-    SendLaserPing { x: f64, y: f64, color: String, label: String },
+    RequestControl {
+        message: String,
+    },
+    PanicHandoff {
+        reason: String,
+    },
+    SendLaserPing {
+        x: f64,
+        y: f64,
+        color: String,
+        label: String,
+    },
 }
 
 pub struct ValkyrDuoGuestManager {
@@ -357,9 +364,7 @@ impl ValkyrDuoGuestManager {
     }
 
     pub fn send_command(&self, cmd: DuoGuestCommand) -> bool {
-        self.cmd_tx
-            .as_ref()
-            .is_some_and(|tx| tx.send(cmd).is_ok())
+        self.cmd_tx.as_ref().is_some_and(|tx| tx.send(cmd).is_ok())
     }
 
     pub fn stop(&mut self) {
@@ -447,7 +452,9 @@ fn send_guest_control(
     // unordered input channel; key/button events stay reliable so a lost release can't stick a key.
     // A neutral pad (everything released) goes reliable too: if it were lost the last press would stick.
     let neutral_pad = kind == "gamepad"
-        && ["buttons", "lt", "rt", "lx", "ly", "rx", "ry"].iter().all(|k| payload.get(*k).and_then(Value::as_i64).unwrap_or(0) == 0);
+        && ["buttons", "lt", "rt", "lx", "ly", "rx", "ry"]
+            .iter()
+            .all(|k| payload.get(*k).and_then(Value::as_i64).unwrap_or(0) == 0);
     let continuous = matches!(kind, "gamepad" | "mouse_rel") && !neutral_pad;
     let mut payload = payload.clone();
     if kind == "gamepad" {
@@ -455,7 +462,11 @@ fn send_guest_control(
     }
     let text = payload.to_string();
     if let Some(rtc) = rtc_guest.as_mut()
-        && (if continuous { rtc.send_input(&text) } else { rtc.send_text(&text) })
+        && (if continuous {
+            rtc.send_input(&text)
+        } else {
+            rtc.send_text(&text)
+        })
     {
         return;
     }
@@ -635,7 +646,15 @@ fn run_duo_guest_loop(
     let mut state = GuestDuoState::new(nickname.clone(), controller_only);
     let mut rtc_guest: Option<ValkyrDuoRtcGuest> = None;
 
-    emit_guest_status(&emit_event, &room_code, &relay_url, false, true, &state, &rtc_guest);
+    emit_guest_status(
+        &emit_event,
+        &room_code,
+        &relay_url,
+        false,
+        true,
+        &state,
+        &rtc_guest,
+    );
 
     let (mut ws, _) = match tungstenite::connect(&ws_url) {
         Ok(pair) => pair,
@@ -645,7 +664,15 @@ fn run_duo_guest_loop(
                 "event": "error",
                 "message": format!("No se pudo conectar a la sala ({ws_url}): {err}"),
             }));
-            emit_guest_status(&emit_event, &room_code, &relay_url, false, false, &state, &rtc_guest);
+            emit_guest_status(
+                &emit_event,
+                &room_code,
+                &relay_url,
+                false,
+                false,
+                &state,
+                &rtc_guest,
+            );
             return;
         }
     };
@@ -665,7 +692,15 @@ fn run_duo_guest_loop(
     );
 
     captured_input.clear();
-    emit_guest_status(&emit_event, &room_code, &relay_url, true, false, &state, &rtc_guest);
+    emit_guest_status(
+        &emit_event,
+        &room_code,
+        &relay_url,
+        true,
+        false,
+        &state,
+        &rtc_guest,
+    );
 
     let mut pending_ice: Vec<String> = Vec::new();
     let mut media_session: Option<Box<dyn GuestMediaSession>> = None;
@@ -910,7 +945,15 @@ fn run_duo_guest_loop(
         }
 
         if status_dirty {
-            emit_guest_status(&emit_event, &room_code, &relay_url, true, false, &state, &rtc_guest);
+            emit_guest_status(
+                &emit_event,
+                &room_code,
+                &relay_url,
+                true,
+                false,
+                &state,
+                &rtc_guest,
+            );
         }
 
         // 4. Drain native SDL3 / keyboard / mouse captured inputs and forward to Host
@@ -982,7 +1025,8 @@ fn run_duo_guest_loop(
                 );
             }
             if let Some(pad) = latest_pad {
-                if pad != last_pad || now.duration_since(last_pad_sent_at) >= GAMEPAD_KEEPALIVE_INTERVAL
+                if pad != last_pad
+                    || now.duration_since(last_pad_sent_at) >= GAMEPAD_KEEPALIVE_INTERVAL
                 {
                     last_pad = pad;
                     last_pad_sent_at = now;
@@ -1023,7 +1067,15 @@ fn run_duo_guest_loop(
     let _ = ws.close(None);
     state.host_connected = false;
     state.has_video = false;
-    emit_guest_status(&emit_event, &room_code, &relay_url, false, false, &state, &None);
+    emit_guest_status(
+        &emit_event,
+        &room_code,
+        &relay_url,
+        false,
+        false,
+        &state,
+        &None,
+    );
     emit_event(json!({
         "type": "valkyr-duo-guest-event",
         "event": "stopped",
@@ -1065,7 +1117,9 @@ fn handle_host_message(
             if let Some(st) = msg.get("state") {
                 apply_duo_state_fields(state, st);
             }
-            emit_guest_status(emit_event, room_code, relay_url, true, false, state, rtc_guest);
+            emit_guest_status(
+                emit_event, room_code, relay_url, true, false, state, rtc_guest,
+            );
         }
         "peer_joined" => {
             if msg.get("role").and_then(Value::as_str) == Some("host") {
@@ -1084,7 +1138,9 @@ fn handle_host_message(
                     "message": format!("{} está en línea", state.host_name),
                     "accent": "#10B981",
                 }));
-                emit_guest_status(emit_event, room_code, relay_url, true, false, state, rtc_guest);
+                emit_guest_status(
+                    emit_event, room_code, relay_url, true, false, state, rtc_guest,
+                );
             }
         }
         "peer_left" => {
@@ -1104,7 +1160,9 @@ fn handle_host_message(
                     "message": "El anfitrión salió de la sala",
                     "accent": "#F59E0B",
                 }));
-                emit_guest_status(emit_event, room_code, relay_url, true, false, state, rtc_guest);
+                emit_guest_status(
+                    emit_event, room_code, relay_url, true, false, state, rtc_guest,
+                );
             }
         }
         "duo_state" => {
@@ -1165,7 +1223,9 @@ fn handle_host_message(
                 }));
             }
 
-            emit_guest_status(emit_event, room_code, relay_url, true, false, state, rtc_guest);
+            emit_guest_status(
+                emit_event, room_code, relay_url, true, false, state, rtc_guest,
+            );
         }
         "sdp_offer" => {
             if state.effective_controller_only() {
@@ -1223,8 +1283,16 @@ fn handle_host_message(
             }));
         }
         "laser_ping" => {
-            let x = msg.get("x").and_then(Value::as_f64).unwrap_or(0.5).clamp(0.0, 1.0);
-            let y = msg.get("y").and_then(Value::as_f64).unwrap_or(0.5).clamp(0.0, 1.0);
+            let x = msg
+                .get("x")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.5)
+                .clamp(0.0, 1.0);
+            let y = msg
+                .get("y")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.5)
+                .clamp(0.0, 1.0);
             let color = msg
                 .get("color")
                 .and_then(Value::as_str)
@@ -1244,14 +1312,18 @@ fn handle_host_message(
             }));
         }
         "host_caps" => {
-            if msg.get("inputChannel").and_then(Value::as_u64) == Some(u64::from(DUO_INPUT_STREAM_ID))
+            if msg.get("inputChannel").and_then(Value::as_u64)
+                == Some(u64::from(DUO_INPUT_STREAM_ID))
                 && let Some(rtc) = rtc_guest.as_mut()
             {
                 rtc.confirm_input_channel();
             }
         }
         "ping" => {
-            let ts = msg.get("ts").and_then(Value::as_u64).unwrap_or_else(now_epoch_ms);
+            let ts = msg
+                .get("ts")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(now_epoch_ms);
             send_guest_control(ws, rtc_guest, &json!({ "type": "pong", "ts": ts }));
         }
         "pong" => {

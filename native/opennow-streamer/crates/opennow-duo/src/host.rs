@@ -6,11 +6,12 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::{DuoGamepadState, DuoInputArbiter, DuoMediaSubscription, DuoMode, DuoTurn, tap as duo_tap};
+use crate::{
+    DuoGamepadState, DuoInputArbiter, DuoMediaSubscription, DuoMode, DuoTurn, tap as duo_tap,
+};
 use opennow_media_types::{CapturedInput, MediaCodec};
 use opennow_streamer_transport::valkyr_duo_rtc::{
-    DUO_INPUT_STREAM_ID,
-    DuoMediaCodec, DuoRtcEvent, ValkyrDuoRtcHost, discover_lan_ipv4,
+    DUO_INPUT_STREAM_ID, DuoMediaCodec, DuoRtcEvent, ValkyrDuoRtcHost, discover_lan_ipv4,
 };
 use serde_json::{Value, json};
 use tungstenite::stream::MaybeTlsStream;
@@ -65,7 +66,13 @@ pub fn generate_qr_rows(value: &str) -> Vec<String> {
                 .chunks(width)
                 .map(|row| {
                     row.iter()
-                        .map(|c| if matches!(c, qrcode::Color::Dark) { '1' } else { '0' })
+                        .map(|c| {
+                            if matches!(c, qrcode::Color::Dark) {
+                                '1'
+                            } else {
+                                '0'
+                            }
+                        })
                         .collect()
                 })
                 .collect()
@@ -94,7 +101,9 @@ pub fn sanitize_avatar_id(raw: &str) -> String {
     let id = raw.trim();
     if !id.is_empty()
         && id.len() <= 32
-        && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     {
         id.to_owned()
     } else {
@@ -103,7 +112,10 @@ pub fn sanitize_avatar_id(raw: &str) -> String {
 }
 
 fn avatar_field(msg: &Value, key: &str) -> String {
-    msg.get(key).and_then(Value::as_str).map(sanitize_avatar_id).unwrap_or_default()
+    msg.get(key)
+        .and_then(Value::as_str)
+        .map(sanitize_avatar_id)
+        .unwrap_or_default()
 }
 
 #[derive(Debug, Clone)]
@@ -111,11 +123,21 @@ pub enum DuoHostCommand {
     Stop,
     SetMode(DuoMode),
     SetTurn(DuoTurn),
-    SetCharacters { host_char: String, guest_char: String },
+    SetCharacters {
+        host_char: String,
+        guest_char: String,
+    },
     SetAllowGuestKbMouse(bool),
     SetVideoMode(String),
-    RespondControlRequest { accepted: bool },
-    SendLaserPing { x: f64, y: f64, color: String, label: String },
+    RespondControlRequest {
+        accepted: bool,
+    },
+    SendLaserPing {
+        x: f64,
+        y: f64,
+        color: String,
+        label: String,
+    },
 }
 
 enum SignalingSocket {
@@ -163,8 +185,7 @@ impl SignalingSocket {
                     }
                     Ok(_) => {}
                     Err(tungstenite::Error::Io(ref e))
-                        if e.kind() == ErrorKind::WouldBlock
-                            || e.kind() == ErrorKind::TimedOut =>
+                        if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut =>
                     {
                         break;
                     }
@@ -182,9 +203,10 @@ impl SignalingSocket {
                     let mut peek_buf = [0u8; 512];
                     let n = stream.peek(&mut peek_buf).unwrap_or(0);
                     let head = std::str::from_utf8(&peek_buf[..n]).unwrap_or("");
-                    let is_ws = head
-                        .lines()
-                        .any(|line| line.to_ascii_lowercase().starts_with("upgrade:") && line.to_ascii_lowercase().contains("websocket"));
+                    let is_ws = head.lines().any(|line| {
+                        line.to_ascii_lowercase().starts_with("upgrade:")
+                            && line.to_ascii_lowercase().contains("websocket")
+                    });
 
                     if is_ws {
                         if let Ok(ws) = tungstenite::accept(stream) {
@@ -251,7 +273,11 @@ fn serve_lan_http_response(mut stream: TcpStream, head: &str, room_code: &str) {
             EMBEDDED_WEB_HTML.to_owned(),
         )
     } else {
-        ("404 Not Found", "text/plain; charset=utf-8", "Not Found".to_owned())
+        (
+            "404 Not Found",
+            "text/plain; charset=utf-8",
+            "Not Found".to_owned(),
+        )
     };
 
     let response = format!(
@@ -391,9 +417,7 @@ impl ValkyrDuoHostManager {
     }
 
     pub fn send_command(&self, cmd: DuoHostCommand) -> bool {
-        self.cmd_tx
-            .as_ref()
-            .is_some_and(|tx| tx.send(cmd).is_ok())
+        self.cmd_tx.as_ref().is_some_and(|tx| tx.send(cmd).is_ok())
     }
 
     pub fn stop(&mut self) {
@@ -541,13 +565,29 @@ fn run_duo_host_loop(
                         submit_input(rel);
                     }
                     let msg = build_state_msg(
-                        mode, turn, &host_name, &guest_name, &host_char, &guest_char,
-                        &game_title, &video_mode, allow_guest_kb_mouse,
+                        mode,
+                        turn,
+                        &host_name,
+                        &guest_name,
+                        &host_char,
+                        &guest_char,
+                        &game_title,
+                        &video_mode,
+                        allow_guest_kb_mouse,
                     );
                     send_duo_control(signaling, &mut rtc_host, &msg);
                     emit_status(
-                        &emit_event, true, guest_connected, &guest_name, mode, turn,
-                        &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, rtt_ms,
+                        &emit_event,
+                        true,
+                        guest_connected,
+                        &guest_name,
+                        mode,
+                        turn,
+                        &host_char,
+                        &guest_char,
+                        &video_mode,
+                        allow_guest_kb_mouse,
+                        rtt_ms,
                         rtc_host.as_ref().is_some_and(|r| r.is_data_channel_open()),
                     );
                 }
@@ -557,13 +597,29 @@ fn run_duo_host_loop(
                         submit_input(rel);
                     }
                     let msg = build_state_msg(
-                        mode, turn, &host_name, &guest_name, &host_char, &guest_char,
-                        &game_title, &video_mode, allow_guest_kb_mouse,
+                        mode,
+                        turn,
+                        &host_name,
+                        &guest_name,
+                        &host_char,
+                        &guest_char,
+                        &game_title,
+                        &video_mode,
+                        allow_guest_kb_mouse,
                     );
                     send_duo_control(signaling, &mut rtc_host, &msg);
                     emit_status(
-                        &emit_event, true, guest_connected, &guest_name, mode, turn,
-                        &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, rtt_ms,
+                        &emit_event,
+                        true,
+                        guest_connected,
+                        &guest_name,
+                        mode,
+                        turn,
+                        &host_char,
+                        &guest_char,
+                        &video_mode,
+                        allow_guest_kb_mouse,
+                        rtt_ms,
                         rtc_host.as_ref().is_some_and(|r| r.is_data_channel_open()),
                     );
                 }
@@ -574,13 +630,29 @@ fn run_duo_host_loop(
                     host_char = hc;
                     guest_char = gc;
                     let msg = build_state_msg(
-                        mode, turn, &host_name, &guest_name, &host_char, &guest_char,
-                        &game_title, &video_mode, allow_guest_kb_mouse,
+                        mode,
+                        turn,
+                        &host_name,
+                        &guest_name,
+                        &host_char,
+                        &guest_char,
+                        &game_title,
+                        &video_mode,
+                        allow_guest_kb_mouse,
                     );
                     send_duo_control(signaling, &mut rtc_host, &msg);
                     emit_status(
-                        &emit_event, true, guest_connected, &guest_name, mode, turn,
-                        &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, rtt_ms,
+                        &emit_event,
+                        true,
+                        guest_connected,
+                        &guest_name,
+                        mode,
+                        turn,
+                        &host_char,
+                        &guest_char,
+                        &video_mode,
+                        allow_guest_kb_mouse,
+                        rtt_ms,
                         rtc_host.as_ref().is_some_and(|r| r.is_data_channel_open()),
                     );
                 }
@@ -590,13 +662,29 @@ fn run_duo_host_loop(
                         submit_input(rel);
                     }
                     let msg = build_state_msg(
-                        mode, turn, &host_name, &guest_name, &host_char, &guest_char,
-                        &game_title, &video_mode, allow_guest_kb_mouse,
+                        mode,
+                        turn,
+                        &host_name,
+                        &guest_name,
+                        &host_char,
+                        &guest_char,
+                        &game_title,
+                        &video_mode,
+                        allow_guest_kb_mouse,
                     );
                     send_duo_control(signaling, &mut rtc_host, &msg);
                     emit_status(
-                        &emit_event, true, guest_connected, &guest_name, mode, turn,
-                        &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, rtt_ms,
+                        &emit_event,
+                        true,
+                        guest_connected,
+                        &guest_name,
+                        mode,
+                        turn,
+                        &host_char,
+                        &guest_char,
+                        &video_mode,
+                        allow_guest_kb_mouse,
+                        rtt_ms,
                         rtc_host.as_ref().is_some_and(|r| r.is_data_channel_open()),
                     );
                 }
@@ -612,13 +700,29 @@ fn run_duo_host_loop(
                         start_webrtc_offer(is_lan, signaling, &mut rtc_host);
                     }
                     let msg = build_state_msg(
-                        mode, turn, &host_name, &guest_name, &host_char, &guest_char,
-                        &game_title, &video_mode, allow_guest_kb_mouse,
+                        mode,
+                        turn,
+                        &host_name,
+                        &guest_name,
+                        &host_char,
+                        &guest_char,
+                        &game_title,
+                        &video_mode,
+                        allow_guest_kb_mouse,
                     );
                     send_duo_control(signaling, &mut rtc_host, &msg);
                     emit_status(
-                        &emit_event, true, guest_connected, &guest_name, mode, turn,
-                        &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, rtt_ms,
+                        &emit_event,
+                        true,
+                        guest_connected,
+                        &guest_name,
+                        mode,
+                        turn,
+                        &host_char,
+                        &guest_char,
+                        &video_mode,
+                        allow_guest_kb_mouse,
+                        rtt_ms,
                         rtc_host.as_ref().is_some_and(|r| r.is_data_channel_open()),
                     );
                 }
@@ -634,13 +738,29 @@ fn run_duo_host_loop(
                             submit_input(rel);
                         }
                         let msg = build_state_msg(
-                            mode, turn, &host_name, &guest_name, &host_char, &guest_char,
-                            &game_title, &video_mode, allow_guest_kb_mouse,
+                            mode,
+                            turn,
+                            &host_name,
+                            &guest_name,
+                            &host_char,
+                            &guest_char,
+                            &game_title,
+                            &video_mode,
+                            allow_guest_kb_mouse,
                         );
                         send_duo_control(signaling, &mut rtc_host, &msg);
                         emit_status(
-                            &emit_event, true, guest_connected, &guest_name, mode, turn,
-                            &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, rtt_ms,
+                            &emit_event,
+                            true,
+                            guest_connected,
+                            &guest_name,
+                            mode,
+                            turn,
+                            &host_char,
+                            &guest_char,
+                            &video_mode,
+                            allow_guest_kb_mouse,
+                            rtt_ms,
                             rtc_host.as_ref().is_some_and(|r| r.is_data_channel_open()),
                         );
                     }
@@ -673,8 +793,18 @@ fn run_duo_host_loop(
                         submit_input(rel);
                     }
                     emit_status(
-                        &emit_event, true, false, &guest_name, mode, turn,
-                        &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, None, false,
+                        &emit_event,
+                        true,
+                        false,
+                        &guest_name,
+                        mode,
+                        turn,
+                        &host_char,
+                        &guest_char,
+                        &video_mode,
+                        allow_guest_kb_mouse,
+                        None,
+                        false,
                     );
                 }
             } else {
@@ -702,8 +832,15 @@ fn run_duo_host_loop(
                     guest_connected = true;
                     let _ = arbiter.set_guest_connected(true);
                     let state_msg = build_state_msg(
-                        mode, turn, &host_name, &guest_name, &host_char, &guest_char,
-                        &game_title, &video_mode, allow_guest_kb_mouse,
+                        mode,
+                        turn,
+                        &host_name,
+                        &guest_name,
+                        &host_char,
+                        &guest_char,
+                        &game_title,
+                        &video_mode,
+                        allow_guest_kb_mouse,
                     );
                     signaling.send_json(&json!({
                         "type": "room_ready",
@@ -721,8 +858,17 @@ fn run_duo_host_loop(
                         start_webrtc_offer(is_lan, signaling, &mut rtc_host);
                     }
                     emit_status(
-                        &emit_event, true, true, &guest_name, mode, turn,
-                        &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, rtt_ms,
+                        &emit_event,
+                        true,
+                        true,
+                        &guest_name,
+                        mode,
+                        turn,
+                        &host_char,
+                        &guest_char,
+                        &video_mode,
+                        allow_guest_kb_mouse,
+                        rtt_ms,
                         rtc_host.as_ref().is_some_and(|r| r.is_data_channel_open()),
                     );
                 }
@@ -741,16 +887,33 @@ fn run_duo_host_loop(
                             .to_owned();
                         let _ = arbiter.set_guest_connected(true);
                         let state_msg = build_state_msg(
-                            mode, turn, &host_name, &guest_name, &host_char, &guest_char,
-                            &game_title, &video_mode, allow_guest_kb_mouse,
+                            mode,
+                            turn,
+                            &host_name,
+                            &guest_name,
+                            &host_char,
+                            &guest_char,
+                            &game_title,
+                            &video_mode,
+                            allow_guest_kb_mouse,
                         );
                         signaling.send_json(&state_msg);
                         if video_mode == "webrtc" {
                             start_webrtc_offer(is_lan, signaling, &mut rtc_host);
                         }
                         emit_status(
-                            &emit_event, true, true, &guest_name, mode, turn,
-                            &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, rtt_ms, false,
+                            &emit_event,
+                            true,
+                            true,
+                            &guest_name,
+                            mode,
+                            turn,
+                            &host_char,
+                            &guest_char,
+                            &video_mode,
+                            allow_guest_kb_mouse,
+                            rtt_ms,
+                            false,
                         );
                     }
                 }
@@ -765,16 +928,33 @@ fn run_duo_host_loop(
                             .to_owned();
                         let _ = arbiter.set_guest_connected(true);
                         let state_msg = build_state_msg(
-                            mode, turn, &host_name, &guest_name, &host_char, &guest_char,
-                            &game_title, &video_mode, allow_guest_kb_mouse,
+                            mode,
+                            turn,
+                            &host_name,
+                            &guest_name,
+                            &host_char,
+                            &guest_char,
+                            &game_title,
+                            &video_mode,
+                            allow_guest_kb_mouse,
                         );
                         signaling.send_json(&state_msg);
                         if video_mode == "webrtc" {
                             start_webrtc_offer(is_lan, signaling, &mut rtc_host);
                         }
                         emit_status(
-                            &emit_event, true, true, &guest_name, mode, turn,
-                            &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, rtt_ms, false,
+                            &emit_event,
+                            true,
+                            true,
+                            &guest_name,
+                            mode,
+                            turn,
+                            &host_char,
+                            &guest_char,
+                            &video_mode,
+                            allow_guest_kb_mouse,
+                            rtt_ms,
+                            false,
                         );
                     }
                 }
@@ -786,8 +966,18 @@ fn run_duo_host_loop(
                         submit_input(rel);
                     }
                     emit_status(
-                        &emit_event, true, false, &guest_name, mode, turn,
-                        &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, None, false,
+                        &emit_event,
+                        true,
+                        false,
+                        &guest_name,
+                        mode,
+                        turn,
+                        &host_char,
+                        &guest_char,
+                        &video_mode,
+                        allow_guest_kb_mouse,
+                        None,
+                        false,
                     );
                 }
                 "sdp_answer" => {
@@ -798,9 +988,10 @@ fn run_duo_host_loop(
                     }
                 }
                 "ice_candidate" => {
-                    if let (Some(rtc), Some(cand)) =
-                        (rtc_host.as_mut(), msg.get("candidate").and_then(Value::as_str))
-                    {
+                    if let (Some(rtc), Some(cand)) = (
+                        rtc_host.as_mut(),
+                        msg.get("candidate").and_then(Value::as_str),
+                    ) {
                         rtc.add_remote_candidate(cand);
                     }
                 }
@@ -875,7 +1066,10 @@ fn run_duo_host_loop(
                         last_gamepad_seq = None;
                         duo_tap::request_keyframe();
                         // Tell new guests the unordered input channel exists; old guests ignore it.
-                        rtc.send_text(&json!({ "type": "host_caps", "inputChannel": DUO_INPUT_STREAM_ID }).to_string());
+                        rtc.send_text(
+                            &json!({ "type": "host_caps", "inputChannel": DUO_INPUT_STREAM_ID })
+                                .to_string(),
+                        );
                     }
                     DuoRtcEvent::IceDisconnected => {
                         status_dirty = true;
@@ -892,15 +1086,29 @@ fn run_duo_host_loop(
             }
             if status_dirty {
                 emit_status(
-                    &emit_event, true, guest_connected, &guest_name, mode, turn,
-                    &host_char, &guest_char, &video_mode, allow_guest_kb_mouse, rtt_ms,
+                    &emit_event,
+                    true,
+                    guest_connected,
+                    &guest_name,
+                    mode,
+                    turn,
+                    &host_char,
+                    &guest_char,
+                    &video_mode,
+                    allow_guest_kb_mouse,
+                    rtt_ms,
                     rtc_host.as_ref().is_some_and(|r| r.is_data_channel_open()),
                 );
             }
             for txt in dc_messages {
                 if let Ok(msg) = serde_json::from_str::<Value>(&txt) {
                     if msg.get("type").and_then(Value::as_str) == Some("gamepad")
-                        && !accept_gamepad_seq(&mut last_gamepad_seq, msg.get("seq").or_else(|| msg.get("s")).and_then(Value::as_u64))
+                        && !accept_gamepad_seq(
+                            &mut last_gamepad_seq,
+                            msg.get("seq")
+                                .or_else(|| msg.get("s"))
+                                .and_then(Value::as_u64),
+                        )
                     {
                         continue;
                     }
@@ -940,7 +1148,11 @@ fn run_duo_host_loop(
         }
         if guest_connected && now.duration_since(last_ping_at) >= Duration::from_secs(2) {
             last_ping_at = now;
-            send_duo_control(signaling, &mut rtc_host, &json!({ "type": "ping", "ts": now_epoch_ms() }));
+            send_duo_control(
+                signaling,
+                &mut rtc_host,
+                &json!({ "type": "ping", "ts": now_epoch_ms() }),
+            );
         }
 
         // Sleep briefly or wake immediately when the next media frame arrives (without dropping it!)
@@ -951,8 +1163,18 @@ fn run_duo_host_loop(
         submit_input(rel);
     }
     emit_status(
-        &emit_event, false, false, "", DuoMode::Relay, DuoTurn::Host,
-        "", "", &video_mode, false, None, false,
+        &emit_event,
+        false,
+        false,
+        "",
+        DuoMode::Relay,
+        DuoTurn::Host,
+        "",
+        "",
+        &video_mode,
+        false,
+        None,
+        false,
     );
 }
 
@@ -1110,8 +1332,15 @@ fn handle_guest_control_message<F>(
                 submit_input(rel);
             }
             let state_msg = build_state_msg(
-                mode, *turn, host_name, guest_name, host_char, guest_char,
-                game_title, video_mode, allow_guest_kb_mouse,
+                mode,
+                *turn,
+                host_name,
+                guest_name,
+                host_char,
+                guest_char,
+                game_title,
+                video_mode,
+                allow_guest_kb_mouse,
             );
             send_duo_control(signaling, rtc_host, &state_msg);
             emit_event(json!({
@@ -1122,8 +1351,16 @@ fn handle_guest_control_message<F>(
             }));
         }
         "laser_ping" => {
-            let x = msg.get("x").and_then(Value::as_f64).unwrap_or(0.5).clamp(0.0, 1.0);
-            let y = msg.get("y").and_then(Value::as_f64).unwrap_or(0.5).clamp(0.0, 1.0);
+            let x = msg
+                .get("x")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.5)
+                .clamp(0.0, 1.0);
+            let y = msg
+                .get("y")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.5)
+                .clamp(0.0, 1.0);
             let color = msg
                 .get("color")
                 .and_then(Value::as_str)
@@ -1143,7 +1380,10 @@ fn handle_guest_control_message<F>(
             }));
         }
         "ping" => {
-            let ts = msg.get("ts").and_then(Value::as_u64).unwrap_or_else(now_epoch_ms);
+            let ts = msg
+                .get("ts")
+                .and_then(Value::as_u64)
+                .unwrap_or_else(now_epoch_ms);
             send_duo_control(signaling, rtc_host, &json!({ "type": "pong", "ts": ts }));
         }
         "pong" => {
@@ -1191,7 +1431,10 @@ impl KeyframeGate {
 
     /// Returns true when a request should be sent now.
     fn request(&mut self, now: Instant) -> bool {
-        if self.last.is_some_and(|t| now.duration_since(t) < Self::MIN_INTERVAL) {
+        if self
+            .last
+            .is_some_and(|t| now.duration_since(t) < Self::MIN_INTERVAL)
+        {
             return false;
         }
         self.last = Some(now);
@@ -1199,7 +1442,11 @@ impl KeyframeGate {
     }
 
     fn retry_if_stalled(&mut self, now: Instant, waiting_for_keyframe: bool) -> bool {
-        if !waiting_for_keyframe || self.last.is_some_and(|t| now.duration_since(t) < Self::RETRY_AFTER) {
+        if !waiting_for_keyframe
+            || self
+                .last
+                .is_some_and(|t| now.duration_since(t) < Self::RETRY_AFTER)
+        {
             return false;
         }
         self.last = Some(now);
@@ -1227,11 +1474,23 @@ mod tests {
         let mut last = None;
         assert!(accept_gamepad_seq(&mut last, Some(1)));
         assert!(accept_gamepad_seq(&mut last, Some(3)));
-        assert!(!accept_gamepad_seq(&mut last, Some(2)), "an older state arriving late must be ignored");
-        assert!(!accept_gamepad_seq(&mut last, Some(3)), "duplicates are ignored");
-        assert!(accept_gamepad_seq(&mut last, None), "old guests without seq still work");
+        assert!(
+            !accept_gamepad_seq(&mut last, Some(2)),
+            "an older state arriving late must be ignored"
+        );
+        assert!(
+            !accept_gamepad_seq(&mut last, Some(3)),
+            "duplicates are ignored"
+        );
+        assert!(
+            accept_gamepad_seq(&mut last, None),
+            "old guests without seq still work"
+        );
         last = Some(5000);
-        assert!(accept_gamepad_seq(&mut last, Some(1)), "a big jump back means the guest reconnected and restarted");
+        assert!(
+            accept_gamepad_seq(&mut last, Some(1)),
+            "a big jump back means the guest reconnected and restarted"
+        );
         assert!(accept_gamepad_seq(&mut last, Some(2)));
     }
 
@@ -1240,7 +1499,10 @@ mod tests {
         let t0 = Instant::now();
         let mut gate = KeyframeGate::new();
         assert!(gate.request(t0), "first request goes through");
-        assert!(!gate.request(t0 + Duration::from_millis(100)), "a PLI storm must not flood GFN");
+        assert!(
+            !gate.request(t0 + Duration::from_millis(100)),
+            "a PLI storm must not flood GFN"
+        );
         assert!(gate.request(t0 + Duration::from_millis(350)));
     }
 
@@ -1250,8 +1512,14 @@ mod tests {
         let mut gate = KeyframeGate::new();
         assert!(gate.request(t0));
         assert!(!gate.retry_if_stalled(t0 + Duration::from_millis(500), true));
-        assert!(gate.retry_if_stalled(t0 + Duration::from_millis(1100), true), "no keyframe after 1 s: ask again");
-        assert!(!gate.retry_if_stalled(t0 + Duration::from_millis(5000), false), "not waiting: nothing to do");
+        assert!(
+            gate.retry_if_stalled(t0 + Duration::from_millis(1100), true),
+            "no keyframe after 1 s: ask again"
+        );
+        assert!(
+            !gate.retry_if_stalled(t0 + Duration::from_millis(5000), false),
+            "not waiting: nothing to do"
+        );
     }
 
     #[test]
