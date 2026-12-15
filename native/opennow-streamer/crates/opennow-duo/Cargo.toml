@@ -6,4 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+opennow-streamer-transport = { path = "../opennow-streamer-transport" }
+qrcode = { version = "0.14", default-features = false }
+getrandom.workspace = true
+serde_json.workspace = true
+tungstenite.workspace = true
 opennow-media-types = { path = "../opennow-media-types" }

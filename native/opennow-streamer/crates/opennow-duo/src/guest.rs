@@ -5,11 +5,11 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use opennow_streamer_platform::{
-    CapturedInput, CapturedInputQueue, DuoGamepadState, EncodedFrame, MediaCodec,
-    MediaColorQuality, MediaFeedback, MediaRuntime, MediaSession, MediaStreamConfig,
-    MediaVideoCodec, StreamShortcutBindings,
+use crate::DuoGamepadState;
+pub use crate::media::{
+    GuestInputSource, GuestMediaFeedback, GuestMediaRuntime, GuestMediaSession, GuestVideoCodec,
 };
+use opennow_media_types::{CapturedInput, EncodedFrame, MediaCodec};
 use opennow_streamer_transport::valkyr_duo_rtc::{
     DUO_INPUT_STREAM_ID,
     DuoGuestRtcEvent, DuoMediaCodec, ValkyrDuoRtcGuest,
@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
-use crate::valkyr_duo::{DuoEventCallback, build_relay_urls};
+use crate::host::{DuoEventCallback, build_relay_urls};
 
 const GAMEPAD_KEEPALIVE_INTERVAL: Duration = Duration::from_millis(350);
 const RTT_PING_INTERVAL: Duration = Duration::from_secs(2);
@@ -264,8 +264,8 @@ pub enum DuoGuestCommand {
 }
 
 pub struct ValkyrDuoGuestManager {
-    media_runtime: Option<MediaRuntime>,
-    captured_input: Arc<CapturedInputQueue>,
+    media_runtime: Option<Arc<dyn GuestMediaRuntime>>,
+    captured_input: Arc<dyn GuestInputSource>,
     emit_event: DuoEventCallback,
     cmd_tx: Option<Sender<DuoGuestCommand>>,
     worker: Option<JoinHandle<()>>,
@@ -273,8 +273,8 @@ pub struct ValkyrDuoGuestManager {
 
 impl ValkyrDuoGuestManager {
     pub fn new(
-        media_runtime: Option<MediaRuntime>,
-        captured_input: Arc<CapturedInputQueue>,
+        media_runtime: Option<Arc<dyn GuestMediaRuntime>>,
+        captured_input: Arc<dyn GuestInputSource>,
         emit_event: DuoEventCallback,
     ) -> Self {
         Self {
@@ -323,7 +323,7 @@ impl ValkyrDuoGuestManager {
         let worker_relay = relay_url.clone();
         let worker_ws = ws_url.clone();
         let worker_nick = nickname.clone();
-        let worker_avatar = crate::valkyr_duo::sanitize_avatar_id(&config.avatar);
+        let worker_avatar = crate::host::sanitize_avatar_id(&config.avatar);
         let controller_only = config.controller_only;
 
         let worker = thread::Builder::new()
@@ -628,8 +628,8 @@ fn run_duo_guest_loop(
     controller_only: bool,
     is_lan: bool,
     commands: Receiver<DuoGuestCommand>,
-    media_runtime: Option<MediaRuntime>,
-    captured_input: Arc<CapturedInputQueue>,
+    media_runtime: Option<Arc<dyn GuestMediaRuntime>>,
+    captured_input: Arc<dyn GuestInputSource>,
     emit_event: DuoEventCallback,
 ) {
     let mut state = GuestDuoState::new(nickname.clone(), controller_only);
@@ -668,9 +668,9 @@ fn run_duo_guest_loop(
     emit_guest_status(&emit_event, &room_code, &relay_url, true, false, &state, &rtc_guest);
 
     let mut pending_ice: Vec<String> = Vec::new();
-    let mut media_session: Option<MediaSession> = None;
-    let mut media_codec_active: Option<MediaVideoCodec> = None;
-    let mut media_fb_rx: Option<Receiver<MediaFeedback>> = None;
+    let mut media_session: Option<Box<dyn GuestMediaSession>> = None;
+    let mut media_codec_active: Option<GuestVideoCodec> = None;
+    let mut media_fb_rx: Option<Receiver<GuestMediaFeedback>> = None;
 
     let mut last_ping_at = Instant::now();
     let mut last_pad = DuoGamepadState::NEUTRAL;
@@ -785,9 +785,9 @@ fn run_duo_guest_loop(
                         match frame.codec {
                             DuoMediaCodec::H264 | DuoMediaCodec::H265 | DuoMediaCodec::Av1 => {
                                 let target_video_codec = match frame.codec {
-                                    DuoMediaCodec::H264 => MediaVideoCodec::H264,
-                                    DuoMediaCodec::H265 => MediaVideoCodec::H265,
-                                    DuoMediaCodec::Av1 => MediaVideoCodec::Av1,
+                                    DuoMediaCodec::H264 => GuestVideoCodec::H264,
+                                    DuoMediaCodec::H265 => GuestVideoCodec::H265,
+                                    DuoMediaCodec::Av1 => GuestVideoCodec::Av1,
                                     DuoMediaCodec::Opus => unreachable!(),
                                 };
                                 if media_codec_active != Some(target_video_codec) {
@@ -797,18 +797,7 @@ fn run_duo_guest_loop(
                                     media_fb_rx = None;
                                     if let Some(runtime) = media_runtime.as_ref() {
                                         let (fb_tx, fb_rx) = channel();
-                                        let cfg = MediaStreamConfig {
-                                            codec: target_video_codec,
-                                            color_quality: MediaColorQuality::EightBit420,
-                                            hdr: false,
-                                            width: 1920,
-                                            height: 1080,
-                                            fps: 60,
-                                            bitrate_bps: 25_000_000,
-                                            cloud_gsync: false,
-                                            shortcuts: StreamShortcutBindings::default(),
-                                        };
-                                        match runtime.start(fb_tx, cfg) {
+                                        match runtime.start(target_video_codec, fb_tx) {
                                             Ok(session) => {
                                                 media_session = Some(session);
                                                 media_codec_active = Some(target_video_codec);
@@ -837,7 +826,7 @@ fn run_duo_guest_loop(
                                         DuoMediaCodec::Av1 => MediaCodec::Av1,
                                         DuoMediaCodec::Opus => unreachable!(),
                                     };
-                                    session.sink().push(EncodedFrame {
+                                    session.push(EncodedFrame {
                                         mid: frame.mid,
                                         codec: platform_codec,
                                         data: frame.data,
@@ -856,7 +845,7 @@ fn run_duo_guest_loop(
                             }
                             DuoMediaCodec::Opus => {
                                 if let Some(session) = media_session.as_ref() {
-                                    session.sink().push(EncodedFrame {
+                                    session.push(EncodedFrame {
                                         mid: frame.mid,
                                         codec: MediaCodec::Opus {
                                             channels: frame.channels.max(1),
@@ -885,19 +874,18 @@ fn run_duo_guest_loop(
         if let Some(fb_rx) = media_fb_rx.as_ref() {
             while let Ok(fb) = fb_rx.try_recv() {
                 match fb {
-                    MediaFeedback::RequestKeyframe { .. } => {
+                    GuestMediaFeedback::RequestKeyframe => {
                         if let Some(rtc) = rtc_guest.as_mut() {
                             rtc.request_keyframe();
                         }
                         send_ws_json(&mut ws, &json!({ "type": "keyframe_request" }));
                     }
-                    MediaFeedback::PlaybackStarted { .. } => {
+                    GuestMediaFeedback::PlaybackStarted => {
                         if !state.has_video {
                             state.has_video = true;
                             status_dirty = true;
                         }
                     }
-                    _ => {}
                 }
             }
         }
@@ -1052,9 +1040,9 @@ fn handle_host_message(
     rtc_guest: &mut Option<ValkyrDuoRtcGuest>,
     pending_ice: &mut Vec<String>,
     state: &mut GuestDuoState,
-    media_session: &mut Option<MediaSession>,
-    media_codec_active: &mut Option<MediaVideoCodec>,
-    media_fb_rx: &mut Option<Receiver<MediaFeedback>>,
+    media_session: &mut Option<Box<dyn GuestMediaSession>>,
+    media_codec_active: &mut Option<GuestVideoCodec>,
+    media_fb_rx: &mut Option<Receiver<GuestMediaFeedback>>,
     emit_event: &DuoEventCallback,
 ) {
     let Some(kind) = msg.get("type").and_then(Value::as_str) else {
@@ -1072,7 +1060,7 @@ fn handle_host_message(
                 state.host_name = name.to_owned();
             }
             if let Some(id) = msg.get("peerAvatar").and_then(Value::as_str) {
-                state.host_avatar = crate::valkyr_duo::sanitize_avatar_id(id);
+                state.host_avatar = crate::host::sanitize_avatar_id(id);
             }
             if let Some(st) = msg.get("state") {
                 apply_duo_state_fields(state, st);
@@ -1088,7 +1076,7 @@ fn handle_host_message(
                     state.host_name = name.to_owned();
                 }
                 if let Some(id) = msg.get("avatar").and_then(Value::as_str) {
-                    state.host_avatar = crate::valkyr_duo::sanitize_avatar_id(id);
+                    state.host_avatar = crate::host::sanitize_avatar_id(id);
                 }
                 emit_event(json!({
                     "type": "valkyr-duo-guest-event",

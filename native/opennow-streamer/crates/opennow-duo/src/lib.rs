@@ -5,6 +5,9 @@
 //! input reaches the game.
 
 pub mod arbiter;
+pub mod guest;
+pub mod host;
+pub mod media;
 pub mod tap;
 
 pub use arbiter::{

@@ -43,8 +43,7 @@ mod recording_tests;
 mod signaling_io;
 mod startup;
 mod telemetry;
-pub mod valkyr_duo;
-pub mod valkyr_duo_guest;
+pub use opennow_duo::{guest as valkyr_duo_guest, host as valkyr_duo};
 mod webrtc;
 
 use microphone::MicrophoneController;

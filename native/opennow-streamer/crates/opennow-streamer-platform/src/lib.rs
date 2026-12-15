@@ -1,4 +1,5 @@
 mod audio_playout;
+mod duo_media;
 pub use opennow_duo::tap as duo_tap;
 mod embedded_input;
 mod graphics;

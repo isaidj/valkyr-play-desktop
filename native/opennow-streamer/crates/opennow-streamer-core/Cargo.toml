@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 base64.workspace = true
 getrandom.workspace = true
+opennow-duo = { path = "../opennow-duo" }
 opennow-streamer-platform = { path = "../opennow-streamer-platform" }
 opennow-streamer-hid = { path = "../opennow-streamer-hid" }
 opennow-streamer-protocol = { path = "../opennow-streamer-protocol" }

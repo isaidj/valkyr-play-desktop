@@ -1061,7 +1061,9 @@ fn run_engine(
         Arc::clone(&emit_event),
     );
     let mut duo_guest = ValkyrDuoGuestManager::new(
-        engine.media_runtime(),
+        engine.media_runtime().map(|runtime| {
+            Arc::new(runtime) as Arc<dyn opennow_streamer_core::valkyr_duo_guest::GuestMediaRuntime>
+        }),
         duo_input.queue(),
         emit_event,
     );

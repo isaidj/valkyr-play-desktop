@@ -6,10 +6,8 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use opennow_streamer_platform::{
-    CapturedInput, DuoGamepadState, DuoInputArbiter, DuoMediaSubscription, DuoMode, DuoTurn,
-    MediaCodec, duo_tap,
-};
+use crate::{DuoGamepadState, DuoInputArbiter, DuoMediaSubscription, DuoMode, DuoTurn, tap as duo_tap};
+use opennow_media_types::{CapturedInput, MediaCodec};
 use opennow_streamer_transport::valkyr_duo_rtc::{
     DUO_INPUT_STREAM_ID,
     DuoMediaCodec, DuoRtcEvent, ValkyrDuoRtcHost, discover_lan_ipv4,
