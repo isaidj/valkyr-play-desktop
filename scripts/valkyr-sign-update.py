@@ -37,8 +37,15 @@ def decode_key(name):
     return key
 
 
+# macOS runners ship LibreSSL as `openssl`, which cannot sign with Ed25519;
+# the workflow points OPENSSL at Homebrew's OpenSSL 3 there.
+OPENSSL = os.environ.get("OPENSSL", "openssl")
+
+
 def openssl(*args):
-    subprocess.run(["openssl", *map(str, args)], check=True, capture_output=True)
+    result = subprocess.run([OPENSSL, *map(str, args)], capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.exit(f"openssl {args[0]} failed: {result.stderr.strip()}")
 
 
 def payload(version, asset, size, sha256):

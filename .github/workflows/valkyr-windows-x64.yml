@@ -18,7 +18,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       SDL_VERSION: release-3.2.30
-      OPENNOW_BUILD_VERSION: "1.0.12"
+      OPENNOW_BUILD_VERSION: "1.0.13"
       # Public half of the in-app update signing key (safe to publish). The private half is
       # the VALKYR_UPDATE_ED25519_PRIVATE_KEY repository secret.
       VALKYR_UPDATE_PUBLIC_KEY: "0J+qalP7+Pul4HGK59cYoZ0mMyr7pArfnIz3lKXMSdw="
@@ -127,14 +127,14 @@ jobs:
           $rawZip = @(Get-ChildItem build\qt-packages -Filter *.zip | Select-Object -First 1)
           if ($rawZip.Count -ne 1) { throw "Expected portable ZIP from CPack" }
 
-          $finalZip = Join-Path (Resolve-Path build\qt-packages) "Valkyr-Play-1.0.12-Windows-x64.zip"
+          $finalZip = Join-Path (Resolve-Path build\qt-packages) "Valkyr-Play-1.0.13-Windows-x64.zip"
           Copy-Item -LiteralPath $rawZip[0].FullName -Destination $finalZip -Force
 
           $payload = Join-Path $env:RUNNER_TEMP "valkyr-setup-payload"
           if (Test-Path $payload) { Remove-Item $payload -Recurse -Force }
           Expand-Archive -LiteralPath $finalZip -DestinationPath $payload
 
-          $finalSetup = Join-Path (Resolve-Path build\qt-packages) "Valkyr-Play-1.0.12-Windows-x64-setup.exe"
+          $finalSetup = Join-Path (Resolve-Path build\qt-packages) "Valkyr-Play-1.0.13-Windows-x64-setup.exe"
           .\opennow-qt\packaging\windows\build-setup.ps1 `
             -Payload $payload `
             -Version $env:OPENNOW_BUILD_VERSION `
@@ -157,18 +157,18 @@ jobs:
             exit 1
           fi
           python scripts/valkyr-sign-update.py "$OPENNOW_BUILD_VERSION" \
-            build/qt-packages/Valkyr-Play-1.0.12-Windows-x64.zip
+            build/qt-packages/Valkyr-Play-1.0.13-Windows-x64.zip
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Valkyr-Play-Windows-x64
           path: |
-            build/qt-packages/Valkyr-Play-1.0.12-Windows-x64.zip
-            build/qt-packages/Valkyr-Play-1.0.12-Windows-x64.zip.sha256
-            build/qt-packages/Valkyr-Play-1.0.12-Windows-x64.zip.manifest.json
-            build/qt-packages/Valkyr-Play-1.0.12-Windows-x64-setup.exe
-            build/qt-packages/Valkyr-Play-1.0.12-Windows-x64-setup.exe.sha256
+            build/qt-packages/Valkyr-Play-1.0.13-Windows-x64.zip
+            build/qt-packages/Valkyr-Play-1.0.13-Windows-x64.zip.sha256
+            build/qt-packages/Valkyr-Play-1.0.13-Windows-x64.zip.manifest.json
+            build/qt-packages/Valkyr-Play-1.0.13-Windows-x64-setup.exe
+            build/qt-packages/Valkyr-Play-1.0.13-Windows-x64-setup.exe.sha256
           retention-days: 30
 
       - name: Publish to GitHub Release
@@ -176,16 +176,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.0.12-valkyr-play"
-          NOTES="Valkyr Play v1.0.12 trae su propio actualizador. Configuración > Updates ahora consulta los releases de Valkyr Play (antes miraba OpenNOW oficial) y, como cada paquete viene con un manifiesto firmado, descarga e instala las versiones nuevas sin salir de la app. Esta versión hay que instalarla a mano una sola vez. Incluye los arreglos de Valkyr Duo de la v1.0.11."
+          TAG="v1.0.13-valkyr-play"
+          NOTES="Valkyr Play v1.0.13: actualizaciones automáticas firmadas (Configuración > Updates consulta los releases de Valkyr Play, descarga, verifica la firma e instala) y nuevo Modo sin sesión: entra a la app sin iniciar sesión para configurarla, buscar actualizaciones o unirte a un Valkyr Duo como invitado. Esta versión hay que instalarla a mano una sola vez. Incluye los arreglos de Valkyr Duo de la v1.0.11."
           gh release create "$TAG" \
-            --title "Valkyr Play v1.0.12 — Actualizaciones automáticas" \
+            --title "Valkyr Play v1.0.13 — Actualizaciones automáticas y Modo sin sesión" \
             --target "$GITHUB_SHA" \
             --notes "$NOTES" 2>/dev/null || true
           gh release upload "$TAG" \
-            build/qt-packages/Valkyr-Play-1.0.12-Windows-x64-setup.exe \
-            build/qt-packages/Valkyr-Play-1.0.12-Windows-x64-setup.exe.sha256 \
-            build/qt-packages/Valkyr-Play-1.0.12-Windows-x64.zip \
-            build/qt-packages/Valkyr-Play-1.0.12-Windows-x64.zip.sha256 \
-            build/qt-packages/Valkyr-Play-1.0.12-Windows-x64.zip.manifest.json \
+            build/qt-packages/Valkyr-Play-1.0.13-Windows-x64-setup.exe \
+            build/qt-packages/Valkyr-Play-1.0.13-Windows-x64-setup.exe.sha256 \
+            build/qt-packages/Valkyr-Play-1.0.13-Windows-x64.zip \
+            build/qt-packages/Valkyr-Play-1.0.13-Windows-x64.zip.sha256 \
+            build/qt-packages/Valkyr-Play-1.0.13-Windows-x64.zip.manifest.json \
             --clobber

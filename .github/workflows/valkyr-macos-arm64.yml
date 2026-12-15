@@ -18,7 +18,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       SDL_VERSION: release-3.2.30
-      OPENNOW_BUILD_VERSION: "1.0.12"
+      OPENNOW_BUILD_VERSION: "1.0.13"
       # Public half of the in-app update signing key (safe to publish). The private half is
       # the VALKYR_UPDATE_ED25519_PRIVATE_KEY repository secret.
       VALKYR_UPDATE_PUBLIC_KEY: "0J+qalP7+Pul4HGK59cYoZ0mMyr7pArfnIz3lKXMSdw="
@@ -141,9 +141,9 @@ jobs:
           ls -la build/qt-packages
           DMG=$(find build/qt-packages -maxdepth 1 -name '*.dmg' -print -quit)
           test -n "$DMG"
-          cp "$DMG" "build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg"
-          hdiutil verify "build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg"
-          shasum -a 256 "build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg" > "build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg.sha256"
+          cp "$DMG" "build/qt-packages/Valkyr-Play-1.0.13-macOS-arm64.dmg"
+          hdiutil verify "build/qt-packages/Valkyr-Play-1.0.13-macOS-arm64.dmg"
+          shasum -a 256 "build/qt-packages/Valkyr-Play-1.0.13-macOS-arm64.dmg" > "build/qt-packages/Valkyr-Play-1.0.13-macOS-arm64.dmg.sha256"
 
       - name: Sign in-app update manifest
         env:
@@ -153,31 +153,35 @@ jobs:
             echo "::error::Missing VALKYR_UPDATE_ED25519_PRIVATE_KEY secret; in-app updates would not install." >&2
             exit 1
           fi
+          OPENSSL="$(brew --prefix openssl@3 2>/dev/null)/bin/openssl"
+          if [ ! -x "$OPENSSL" ]; then brew install openssl@3 && OPENSSL="$(brew --prefix openssl@3)/bin/openssl"; fi
+          "$OPENSSL" version
+          export OPENSSL
           python3 scripts/valkyr-sign-update.py "$OPENNOW_BUILD_VERSION" \
-            build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg
+            build/qt-packages/Valkyr-Play-1.0.13-macOS-arm64.dmg
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
           name: Valkyr-Play-macOS-arm64-DMG
           path: |
-            build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg
-            build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg.sha256
-            build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg.manifest.json
+            build/qt-packages/Valkyr-Play-1.0.13-macOS-arm64.dmg
+            build/qt-packages/Valkyr-Play-1.0.13-macOS-arm64.dmg.sha256
+            build/qt-packages/Valkyr-Play-1.0.13-macOS-arm64.dmg.manifest.json
           retention-days: 30
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.0.12-valkyr-play"
-          NOTES="Valkyr Play v1.0.12 trae su propio actualizador. Configuración > Updates ahora consulta los releases de Valkyr Play (antes miraba OpenNOW oficial) y, como cada paquete viene con un manifiesto firmado, descarga e instala las versiones nuevas sin salir de la app. Esta versión hay que instalarla a mano una sola vez. Incluye los arreglos de Valkyr Duo de la v1.0.11."
+          TAG="v1.0.13-valkyr-play"
+          NOTES="Valkyr Play v1.0.13: actualizaciones automáticas firmadas (Configuración > Updates consulta los releases de Valkyr Play, descarga, verifica la firma e instala) y nuevo Modo sin sesión: entra a la app sin iniciar sesión para configurarla, buscar actualizaciones o unirte a un Valkyr Duo como invitado. Esta versión hay que instalarla a mano una sola vez. Incluye los arreglos de Valkyr Duo de la v1.0.11."
           gh release create "$TAG" \
-            --title "Valkyr Play v1.0.12 — Actualizaciones automáticas" \
+            --title "Valkyr Play v1.0.13 — Actualizaciones automáticas y Modo sin sesión" \
             --target "$GITHUB_SHA" \
             --notes "$NOTES" 2>/dev/null || true
           gh release upload "$TAG" \
-            build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg \
-            build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg.sha256 \
-            build/qt-packages/Valkyr-Play-1.0.12-macOS-arm64.dmg.manifest.json \
+            build/qt-packages/Valkyr-Play-1.0.13-macOS-arm64.dmg \
+            build/qt-packages/Valkyr-Play-1.0.13-macOS-arm64.dmg.sha256 \
+            build/qt-packages/Valkyr-Play-1.0.13-macOS-arm64.dmg.manifest.json \
             --clobber
