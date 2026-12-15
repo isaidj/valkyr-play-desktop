@@ -502,6 +502,7 @@ fn run_duo_host_loop(
 
     let mut last_ping_at = Instant::now();
     let mut last_watchdog_at = Instant::now();
+    let mut keyframe_gate = KeyframeGate::new();
 
     'main: loop {
         // 1. Handle local Qt/Host commands
@@ -805,6 +806,14 @@ fn run_duo_host_loop(
 
         // 3. Drive str0m WebRTC peer (UDP packets, DataChannel messages, tapped GFN frames)
         if let Some(rtc) = rtc_host.as_mut() {
+            // A frame was dropped or arrived incomplete: hold video until the next keyframe so the
+            // guest never decodes on top of missing references (the "melting blocks" corruption).
+            if duo_tap::take_resync_request() {
+                rtc.request_next_keyframe();
+            }
+            if keyframe_gate.retry_if_stalled(Instant::now(), rtc.is_waiting_for_keyframe()) {
+                duo_tap::request_keyframe();
+            }
             for frame in media_sub.drain_pending() {
                 let codec = match frame.codec {
                     MediaCodec::H264 => DuoMediaCodec::H264,
@@ -834,7 +843,9 @@ fn run_duo_host_loop(
                         status_dirty = true;
                     }
                     DuoRtcEvent::KeyframeRequested => {
-                        duo_tap::request_keyframe();
+                        if keyframe_gate.request(Instant::now()) {
+                            duo_tap::request_keyframe();
+                        }
                     }
                     DuoRtcEvent::DataChannelMessage(txt) => {
                         dc_messages.push(txt);
@@ -1107,9 +1118,60 @@ fn handle_guest_control_message<F>(
     }
 }
 
+/// Paces keyframe (IDR) requests to GFN: guest PLIs can arrive in bursts on lossy Wi-Fi, and while
+/// video is held back waiting for a keyframe we ask again if none came.
+struct KeyframeGate {
+    last: Option<Instant>,
+}
+
+impl KeyframeGate {
+    const MIN_INTERVAL: Duration = Duration::from_millis(300);
+    const RETRY_AFTER: Duration = Duration::from_millis(1000);
+
+    fn new() -> Self {
+        Self { last: None }
+    }
+
+    /// Returns true when a request should be sent now.
+    fn request(&mut self, now: Instant) -> bool {
+        if self.last.is_some_and(|t| now.duration_since(t) < Self::MIN_INTERVAL) {
+            return false;
+        }
+        self.last = Some(now);
+        true
+    }
+
+    fn retry_if_stalled(&mut self, now: Instant, waiting_for_keyframe: bool) -> bool {
+        if !waiting_for_keyframe || self.last.is_some_and(|t| now.duration_since(t) < Self::RETRY_AFTER) {
+            return false;
+        }
+        self.last = Some(now);
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyframe_gate_rate_limits_guest_requests() {
+        let t0 = Instant::now();
+        let mut gate = KeyframeGate::new();
+        assert!(gate.request(t0), "first request goes through");
+        assert!(!gate.request(t0 + Duration::from_millis(100)), "a PLI storm must not flood GFN");
+        assert!(gate.request(t0 + Duration::from_millis(350)));
+    }
+
+    #[test]
+    fn keyframe_gate_retries_while_video_is_held() {
+        let t0 = Instant::now();
+        let mut gate = KeyframeGate::new();
+        assert!(gate.request(t0));
+        assert!(!gate.retry_if_stalled(t0 + Duration::from_millis(500), true));
+        assert!(gate.retry_if_stalled(t0 + Duration::from_millis(1100), true), "no keyframe after 1 s: ask again");
+        assert!(!gate.retry_if_stalled(t0 + Duration::from_millis(5000), false), "not waiting: nothing to do");
+    }
 
     #[test]
     fn build_relay_urls_normalizes_https_and_wss() {

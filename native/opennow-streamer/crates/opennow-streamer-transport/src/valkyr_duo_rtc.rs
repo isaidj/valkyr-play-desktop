@@ -7,7 +7,29 @@ use str0m::channel::ChannelId;
 use str0m::format::Codec;
 use str0m::media::{Direction, Frequency, KeyframeRequestKind, MediaKind, MediaTime, Mid, Pt};
 use str0m::net::{Protocol, Receive};
+use str0m::rtp::Extension;
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
+
+/// Packets kept for NACK retransmission. The forwarded GFN stream can run at 50+ Mbps (~5k packets/s),
+/// so the old 128-packet history covered <30 ms and Wi-Fi NACKs arrived after the packet was gone,
+/// leaving the guest with permanent corruption. ~6000 packets keeps about one second.
+const DUO_VIDEO_SEND_BUFFER: usize = 6000;
+/// RTP header-extension id for playout-delay (not part of str0m's default map).
+const PLAYOUT_DELAY_EXT_ID: u8 = 6;
+/// Upper bound we ask the guest's jitter buffer to respect; WebRTC receivers otherwise grow it freely.
+const DUO_MAX_PLAYOUT_DELAY_MS: u64 = 40;
+
+fn duo_rtc_config() -> RtcConfig {
+    let mut config = RtcConfig::new()
+        .enable_opus(true)
+        .enable_h264(true)
+        .enable_h265(true)
+        .enable_av1(true)
+        .set_send_buffer_video(DUO_VIDEO_SEND_BUFFER)
+        .set_send_buffer_audio(64);
+    config.extension_map().set(PLAYOUT_DELAY_EXT_ID, Extension::PlayoutDelay);
+    config
+}
 use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
 
 const STUN_MAGIC_COOKIE: u32 = 0x2112_A442;
@@ -159,14 +181,7 @@ impl ValkyrDuoRtcHost {
             .map_err(|e| format!("failed to set UDP socket nonblocking: {e}"))?;
 
         let now = Instant::now();
-        let mut rtc = RtcConfig::new()
-            .enable_opus(true)
-            .enable_h264(true)
-            .enable_h265(true)
-            .enable_av1(true)
-            .set_send_buffer_video(128)
-            .set_send_buffer_audio(32)
-            .build(now);
+        let mut rtc = duo_rtc_config().build(now);
 
         if let Ok(host_cand) = Candidate::host(local_addr, "udp") {
             rtc.add_local_candidate(host_cand);
@@ -270,6 +285,11 @@ impl ValkyrDuoRtcHost {
         self.waiting_for_keyframe = true;
     }
 
+    /// True while video is held back until the next keyframe (after a loss or a guest PLI).
+    pub fn is_waiting_for_keyframe(&self) -> bool {
+        self.waiting_for_keyframe
+    }
+
     pub fn send_text(&mut self, text: &str) -> bool {
         if !self.channel_open {
             return false;
@@ -362,7 +382,9 @@ impl ValkyrDuoRtcHost {
                 let rate = if clock_rate_hz > 0 { clock_rate_hz } else { 90_000 };
                 let media_time = MediaTime::new(rel_ts, Frequency::new(rate).unwrap_or(Frequency::NINETY_KHZ));
                 if let Some(writer) = self.rtc.writer(self.video_mid) {
-                    let _ = writer.write(pt, now, media_time, data);
+                    let _ = writer
+                        .playout_delay(MediaTime::ZERO, MediaTime::from_millis(DUO_MAX_PLAYOUT_DELAY_MS))
+                        .write(pt, now, media_time, data);
                 }
             }
         }
@@ -509,12 +531,7 @@ impl ValkyrDuoRtcGuest {
             .map_err(|e| format!("failed to set Guest UDP socket nonblocking: {e}"))?;
 
         let now = Instant::now();
-        let mut rtc = RtcConfig::new()
-            .enable_opus(true)
-            .enable_h264(true)
-            .enable_h265(true)
-            .enable_av1(true)
-            .build(now);
+        let mut rtc = duo_rtc_config().build(now);
 
         if let Ok(host_cand) = Candidate::host(local_addr, "udp") {
             rtc.add_local_candidate(host_cand);

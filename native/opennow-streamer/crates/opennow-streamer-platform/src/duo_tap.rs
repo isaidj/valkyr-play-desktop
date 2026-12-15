@@ -28,6 +28,9 @@ impl DuoEncodedFrame {
 struct DuoMediaHub {
     active: AtomicBool,
     keyframe_requested: AtomicBool,
+    /// Set when a video frame was dropped or arrived incomplete: everything after it until the next
+    /// keyframe would decode as garbage on the guest, so the sender must wait for a keyframe.
+    resync_requested: AtomicBool,
     queue: Mutex<VecDeque<DuoEncodedFrame>>,
     notify: Condvar,
 }
@@ -37,6 +40,7 @@ impl DuoMediaHub {
         Self {
             active: AtomicBool::new(false),
             keyframe_requested: AtomicBool::new(false),
+            resync_requested: AtomicBool::new(false),
             queue: Mutex::new(VecDeque::with_capacity(DUO_MEDIA_QUEUE_CAPACITY)),
             notify: Condvar::new(),
         }
@@ -60,6 +64,13 @@ pub fn publish_if_active(frame: &EncodedFrame) {
     if matches!(frame.codec, MediaCodec::Unsupported(_)) {
         return;
     }
+    let is_video = matches!(frame.codec, MediaCodec::H264 | MediaCodec::H265 | MediaCodec::Av1);
+    if is_video && !frame.contiguous {
+        // Packets of this frame were lost on the GFN leg. The host's own decoder conceals that,
+        // but forwarding it would corrupt the guest's picture until the next keyframe.
+        mark_video_gap(hub);
+        return;
+    }
     let duo_frame = DuoEncodedFrame {
         codec: frame.codec.clone(),
         data: Arc::clone(&frame.data),
@@ -69,14 +80,35 @@ pub fn publish_if_active(frame: &EncodedFrame) {
     };
     let Ok(mut queue) = hub.queue.try_lock() else {
         // Never block GFN media hot-path if consumer is momentarily holding lock
+        if is_video {
+            mark_video_gap(hub);
+        }
         return;
     };
     if queue.len() >= DUO_MEDIA_QUEUE_CAPACITY {
         // Drop oldest frame so local playback and guest latency stay bounded
-        queue.pop_front();
+        if queue.pop_front().is_some_and(|dropped| dropped.is_video()) {
+            mark_video_gap(hub);
+        }
     }
     queue.push_back(duo_frame);
     hub.notify.notify_one();
+}
+
+fn mark_video_gap(hub: &DuoMediaHub) {
+    hub.resync_requested.store(true, Ordering::Release);
+    hub.keyframe_requested.store(true, Ordering::Release);
+}
+
+/// True once after a video frame was dropped or skipped since the last call; the sender should then
+/// hold video until the next keyframe.
+#[inline]
+pub fn take_resync_request() -> bool {
+    let hub = hub();
+    if !hub.resync_requested.load(Ordering::Acquire) {
+        return false;
+    }
+    hub.resync_requested.swap(false, Ordering::AcqRel)
 }
 
 /// Signal the active GFN pipeline to ask NVIDIA's server for an immediate IDR keyframe
@@ -186,8 +218,44 @@ mod tests {
         }
     }
 
+    // The hub is process-global; tests that touch it must not run concurrently.
+    static HUB_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn sample_incomplete(seq: u64) -> EncodedFrame {
+        EncodedFrame { contiguous: false, ..sample_frame(seq, false) }
+    }
+
+    #[test]
+    fn duo_tap_overflow_of_video_requests_resync() {
+        let _guard = HUB_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let sub = DuoMediaSubscription::subscribe();
+        let _ = take_resync_request();
+        for i in 0..(DUO_MEDIA_QUEUE_CAPACITY as u64 + 1) {
+            publish_if_active(&sample_frame(i, i == 0));
+        }
+        assert!(take_resync_request(), "dropping a video frame must force the guest to wait for a keyframe");
+        assert!(!take_resync_request());
+        drop(sub);
+    }
+
+    #[test]
+    fn duo_tap_skips_incomplete_frames_and_requests_resync() {
+        let _guard = HUB_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let sub = DuoMediaSubscription::subscribe();
+        let _ = take_resync_request();
+        let _ = take_keyframe_request();
+        publish_if_active(&sample_frame(1, true));
+        publish_if_active(&sample_incomplete(2));
+        let frames = sub.drain_pending();
+        assert_eq!(frames.len(), 1, "an incomplete GFN frame must not reach the guest");
+        assert!(take_resync_request());
+        assert!(take_keyframe_request(), "an incomplete frame should ask GFN for a fresh keyframe");
+        drop(sub);
+    }
+
     #[test]
     fn duo_tap_drops_oldest_on_overflow_and_signals_keyframe() {
+        let _guard = HUB_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let sub = DuoMediaSubscription::subscribe();
         assert!(take_keyframe_request());
         assert!(!take_keyframe_request());
