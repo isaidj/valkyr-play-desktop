@@ -5,6 +5,7 @@
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QSettings>
 #include <QUrl>
 
@@ -439,11 +440,18 @@ void ValkyrDuoController::handleStreamerResponse(const QJsonObject &response)
         m_active = true;
         m_roomCode = data.value(u"roomCode"_s).toString();
         m_inviteUrl = data.value(u"inviteUrl"_s).toString();
+        m_qrRows.clear();
+        const auto rows = data.value(u"qrRows"_s).toArray();
+        m_qrRows.reserve(rows.size());
+        for (const auto &row : rows) {
+            m_qrRows.append(row.toString());
+        }
         m_transportMode = data.value(u"transportMode"_s).toString(u"lan"_s);
         emit stateChanged();
     } else if (type == u"valkyr-duo-stopped"_s) {
         m_active = false;
         m_guestConnected = false;
+        m_qrRows.clear();
         m_rttMs = -1;
         emit stateChanged();
         emit rttChanged();

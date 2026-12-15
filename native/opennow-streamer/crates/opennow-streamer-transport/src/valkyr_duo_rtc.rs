@@ -139,13 +139,13 @@ impl ValkyrDuoRtcHost {
     pub fn create_offer(enable_stun: bool) -> Result<(Self, String), String> {
         crate::install_crypto();
         let lan_ip = discover_lan_ipv4();
-        let bind_addr = SocketAddr::new(IpAddr::V4(lan_ip), 0);
-        let socket = UdpSocket::bind(bind_addr)
-            .or_else(|_| UdpSocket::bind("0.0.0.0:0"))
+        let socket = UdpSocket::bind("0.0.0.0:0")
             .map_err(|e| format!("failed to bind Valkyr Duo UDP socket: {e}"))?;
-        let local_addr = socket
+        let bound_port = socket
             .local_addr()
-            .map_err(|e| format!("failed to query UDP socket address: {e}"))?;
+            .map_err(|e| format!("failed to query UDP socket address: {e}"))?
+            .port();
+        let local_addr = SocketAddr::new(IpAddr::V4(lan_ip), bound_port);
 
         let srflx = if enable_stun && !lan_ip.is_loopback() {
             probe_stun_reflexive(&socket, "stun.cloudflare.com:3478")
@@ -489,13 +489,13 @@ impl ValkyrDuoRtcGuest {
     pub fn accept_offer(offer_sdp: &str, enable_stun: bool) -> Result<(Self, String), String> {
         crate::install_crypto();
         let lan_ip = discover_lan_ipv4();
-        let bind_addr = SocketAddr::new(IpAddr::V4(lan_ip), 0);
-        let socket = UdpSocket::bind(bind_addr)
-            .or_else(|_| UdpSocket::bind("0.0.0.0:0"))
+        let socket = UdpSocket::bind("0.0.0.0:0")
             .map_err(|e| format!("failed to bind Valkyr Duo Guest UDP socket: {e}"))?;
-        let local_addr = socket
+        let bound_port = socket
             .local_addr()
-            .map_err(|e| format!("failed to query Guest UDP socket address: {e}"))?;
+            .map_err(|e| format!("failed to query Guest UDP socket address: {e}"))?
+            .port();
+        let local_addr = SocketAddr::new(IpAddr::V4(lan_ip), bound_port);
 
         let srflx = if enable_stun && !lan_ip.is_loopback() {
             probe_stun_reflexive(&socket, "stun.cloudflare.com:3478")
@@ -804,5 +804,29 @@ mod tests {
         assert!(guest.is_ice_connected());
         assert!(guest_got_msg);
         assert!(host_got_msg);
+
+        // Now verify real H.264 IDR keyframe delivery Host -> Guest over WebRTC RTP
+        let h264_idr: Arc<[u8]> = Arc::from([
+            0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xe0, 0x1f, 0x8d, 0x8d, 0x40, 0x28, 0x02, 0xdd,
+            0x00, 0xf0, 0x88, 0x45, 0x38,
+            0x00, 0x00, 0x00, 0x01, 0x68, 0xce, 0x3c, 0x80,
+            0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x00, 0x33, 0xff, 0xfe, 0xf6, 0xf0,
+        ]);
+        host.write_media_frame(DuoMediaCodec::H264, Arc::clone(&h264_idr), 90_000, 90_000, true);
+        let video_deadline = Instant::now() + Duration::from_secs(3);
+        let mut guest_got_video = false;
+        while Instant::now() < video_deadline && !guest_got_video {
+            let _ = host.poll();
+            for ev in guest.poll() {
+                if let DuoGuestRtcEvent::MediaFrame(frame) = ev
+                    && frame.codec == DuoMediaCodec::H264
+                    && !frame.data.is_empty()
+                {
+                    guest_got_video = true;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(guest_got_video, "Host H.264 keyframe must reach Guest over WebRTC");
     }
 }

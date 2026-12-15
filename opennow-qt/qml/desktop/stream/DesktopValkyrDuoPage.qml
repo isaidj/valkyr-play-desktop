@@ -16,7 +16,7 @@ FocusScope {
 
     readonly property var duo: typeof ValkyrDuo !== "undefined" ? ValkyrDuo : ({
         active: false, guestConnected: false, guestName: "", roomCode: "", inviteUrl: "",
-        transportPath: "lan", mode: "relay", turn: "host", hostChar: "", guestChar: "",
+        qrRows: [], transportPath: "lan", mode: "relay", turn: "host",
         videoMode: "webrtc", allowGuestKbMouse: false, rttMs: -1, relayUrl: "", lastError: ""
     })
     readonly property var game: ShellStore.selectedGame || ({})
@@ -95,7 +95,7 @@ FocusScope {
                         ? (root.duo.guestConnected
                             ? qsTr("Conectado con %1 · %2").arg(root.duo.guestName || qsTr("Invitado")).arg(root.duo.rttMs > 0 ? root.duo.rttMs + " ms" : root.duo.transportPath.toUpperCase())
                             : qsTr("Sala %1 lista · Esperando invitado").arg(root.duo.roomCode))
-                        : qsTr("Comparte pantalla y mando con código o enlace")
+                        : qsTr("Comparte pantalla y mando con código o QR")
                     color: root.duo.guestConnected ? "#6EE7B7" : DesktopTokens.textMuted
                     font.family: DesktopTokens.bodyFont
                     font.pixelSize: 12
@@ -136,7 +136,7 @@ FocusScope {
                     }
                 }
 
-                // Active Room Card
+                // Active Room Card (Code + Scannable QR + Copy buttons)
                 Rectangle {
                     visible: root.duo.active
                     width: parent.width
@@ -191,6 +191,56 @@ FocusScope {
                                     font.weight: Font.Bold
                                 }
                             }
+                        }
+
+                        // Scannable QR Code for instant mobile join
+                        Rectangle {
+                            visible: root.duo.qrRows && root.duo.qrRows.length > 0
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 156
+                            height: 156
+                            radius: 12
+                            color: "#FFFFFF"
+
+                            Canvas {
+                                id: qrCanvas
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                property var rows: root.duo.qrRows || []
+                                onRowsChanged: requestPaint()
+                                onPaint: {
+                                    const ctx = getContext("2d")
+                                    ctx.fillStyle = "#FFFFFF"
+                                    ctx.fillRect(0, 0, width, height)
+                                    if (!rows || rows.length === 0) return
+                                    const n = rows.length
+                                    const cell = width / n
+                                    ctx.fillStyle = "#090B11"
+                                    for (let y = 0; y < n; ++y) {
+                                        const line = String(rows[y])
+                                        for (let x = 0; x < line.length; ++x) {
+                                            if (line.charAt(x) === "1") {
+                                                ctx.fillRect(
+                                                    Math.floor(x * cell),
+                                                    Math.floor(y * cell),
+                                                    Math.ceil(cell),
+                                                    Math.ceil(cell)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            visible: root.duo.qrRows && root.duo.qrRows.length > 0
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            text: qsTr("Escanea este QR desde el celular para entrar sin escribir nada")
+                            color: DesktopTokens.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
                         }
 
                         DesktopStreamDrawerButton {
@@ -303,25 +353,28 @@ FocusScope {
                             color: "#0CFFFFFF"
                             border.color: "#1AFFFFFF"
 
-                            Row {
+                            Item {
                                 id: connHeader
                                 width: parent.width
                                 height: 34
-                                leftPadding: 10
-                                rightPadding: 10
-                                spacing: 8
                                 Text {
-                                    width: parent.width - 42
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 10
+                                    anchors.right: connArrow.left
+                                    anchors.rightMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: String(root.duo.relayUrl || "").length > 0
                                         ? qsTr("Conexión: Internet lista (editar)")
-                                        : qsTr("Configurar enlace en la nube (casas distintas)")
+                                        : qsTr("Configurar servidor en la nube (casas distintas)")
                                     color: String(root.duo.relayUrl || "").length > 0 ? "#6EE7B7" : DesktopTokens.textMuted
                                     font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
                                 }
                                 Text {
+                                    id: connArrow
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 10
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: root.connectionSettingsExpanded ? "▴" : "▾"
                                     color: DesktopTokens.textMuted
@@ -390,7 +443,7 @@ FocusScope {
                                     width: parent.width
                                     spacing: 4
                                     Text {
-                                        text: qsTr("Servidor de sala (solo se guarda una vez)")
+                                        text: qsTr("Servidor de sala (se guarda una sola vez)")
                                         color: DesktopTokens.textMuted
                                         font.pixelSize: 11
                                     }
@@ -473,9 +526,9 @@ FocusScope {
                         Text {
                             width: parent.width
                             text: root.duo.mode === "relay"
-                                ? qsTr("Turnos instantáneos: ideal para Resident Evil 2 o Detroit: Become Human.")
+                                ? qsTr("Turnos instantáneos: pasas o recuperas el mando cuando quieras.")
                                 : root.duo.mode === "copilot"
-                                ? qsTr("Copiloto: ambos mandos fusionados en Jugador 1 al mismo tiempo.")
+                                ? qsTr("Copiloto: ambos mandos controlan al mismo tiempo al Jugador 1.")
                                 : qsTr("Jugador 2: el invitado entra como Mando 2 para cooperativo local.")
                             color: DesktopTokens.textMuted
                             font.pixelSize: 11
@@ -497,7 +550,7 @@ FocusScope {
                                 anchors.centerIn: parent
                                 text: root.duo.turn === "guest"
                                     ? qsTr("Recuperar mando ahora")
-                                    : qsTr("Ceder mando a %1").arg(root.duo.guestChar || root.duo.guestName || qsTr("Invitado"))
+                                    : qsTr("Ceder mando a %1").arg(root.duo.guestName || qsTr("Invitado"))
                                 color: "#FFFFFF"
                                 font.pixelSize: 13
                                 font.weight: Font.Bold
@@ -506,7 +559,7 @@ FocusScope {
                     }
                 }
 
-                // Collapsible Game & Safety Options
+                // Collapsible Video & Input Options (clean, no confusing character presets)
                 Rectangle {
                     width: parent.width
                     height: advHeader.height + (root.advancedOptionsExpanded ? advBody.implicitHeight + 14 : 0)
@@ -514,22 +567,26 @@ FocusScope {
                     color: "#10FFFFFF"
                     border.color: "#1BFFFFFF"
 
-                    Row {
+                    Item {
                         id: advHeader
                         width: parent.width
                         height: 40
-                        leftPadding: 12
-                        rightPadding: 12
                         Text {
-                            width: parent.width - 36
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.right: advArrow.left
+                            anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Ajustes de partida (personajes, video, teclado)")
+                            text: qsTr("Opciones de video y teclado")
                             color: DesktopTokens.textHigh
                             font.pixelSize: 12
                             font.weight: Font.Bold
                             elide: Text.ElideRight
                         }
                         Text {
+                            id: advArrow
+                            anchors.right: parent.right
+                            anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.advancedOptionsExpanded ? "▴" : "▾"
                             color: DesktopTokens.textMuted
@@ -551,76 +608,6 @@ FocusScope {
                         anchors.margins: 11
                         anchors.topMargin: 2
                         spacing: 10
-
-                        Row {
-                            width: parent.width
-                            spacing: 6
-                            Repeater {
-                                model: [
-                                    { label: "Connor / Kara", h: "Connor", g: "Kara" },
-                                    { label: "Leon / Claire", h: "Leon", g: "Claire" },
-                                    { label: "Cody / May", h: "Cody", g: "May" }
-                                ]
-                                delegate: DesktopStreamDrawerButton {
-                                    id: charPresetBtn
-                                    required property var modelData
-                                    width: (advBody.width - 12) / 3
-                                    height: 30
-                                    radius: 8
-                                    fill: "#14FFFFFF"
-                                    hoverFill: "#26FFFFFF"
-                                    edge: "#1EFFFFFF"
-                                    text: charPresetBtn.modelData.label
-                                    onClicked: {
-                                        hostCharField.text = charPresetBtn.modelData.h
-                                        guestCharField.text = charPresetBtn.modelData.g
-                                        root.duo.setCharacters(charPresetBtn.modelData.h, charPresetBtn.modelData.g)
-                                    }
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: charPresetBtn.modelData.label
-                                        color: DesktopTokens.textHigh
-                                        font.pixelSize: 10
-                                        font.weight: Font.DemiBold
-                                    }
-                                }
-                            }
-                        }
-
-                        Row {
-                            width: parent.width
-                            spacing: 8
-                            TextField {
-                                id: hostCharField
-                                width: (parent.width - 8) / 2
-                                height: 34
-                                text: root.duo.hostChar
-                                placeholderText: qsTr("Tu personaje")
-                                color: DesktopTokens.textHigh
-                                placeholderTextColor: DesktopTokens.textMuted
-                                font.pixelSize: 12
-                                background: Rectangle {
-                                    radius: 8; color: "#18090B11"
-                                    border.color: hostCharField.activeFocus ? "#FF3B5C" : "#20FFFFFF"
-                                }
-                                onEditingFinished: root.duo.setCharacters(hostCharField.text, guestCharField.text)
-                            }
-                            TextField {
-                                id: guestCharField
-                                width: (parent.width - 8) / 2
-                                height: 34
-                                text: root.duo.guestChar
-                                placeholderText: qsTr("Su personaje")
-                                color: DesktopTokens.textHigh
-                                placeholderTextColor: DesktopTokens.textMuted
-                                font.pixelSize: 12
-                                background: Rectangle {
-                                    radius: 8; color: "#18090B11"
-                                    border.color: guestCharField.activeFocus ? "#38BDF8" : "#20FFFFFF"
-                                }
-                                onEditingFinished: root.duo.setCharacters(hostCharField.text, guestCharField.text)
-                            }
-                        }
 
                         Row {
                             width: parent.width

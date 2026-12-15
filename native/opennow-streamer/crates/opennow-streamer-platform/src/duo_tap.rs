@@ -130,6 +130,22 @@ impl DuoMediaSubscription {
         guard.pop_front()
     }
 
+    /// Sleeps until at least one frame is queued or `timeout` elapses, without consuming any frame.
+    pub fn wait_for_frame(&self, timeout: Duration) {
+        let hub = hub();
+        let queue = hub
+            .queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !queue.is_empty() {
+            return;
+        }
+        let _ = hub
+            .notify
+            .wait_timeout(queue, timeout)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    }
+
     pub fn drain_pending(&self) -> Vec<DuoEncodedFrame> {
         let hub = hub();
         let mut queue = hub

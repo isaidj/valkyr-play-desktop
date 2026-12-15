@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 
 class NativeStreamRuntime;
@@ -15,6 +16,7 @@ class ValkyrDuoController final : public QObject
     Q_PROPERTY(bool active READ active NOTIFY stateChanged)
     Q_PROPERTY(QString roomCode READ roomCode NOTIFY stateChanged)
     Q_PROPERTY(QString inviteUrl READ inviteUrl NOTIFY stateChanged)
+    Q_PROPERTY(QStringList qrRows READ qrRows NOTIFY stateChanged)
     Q_PROPERTY(QString transportMode READ transportMode NOTIFY stateChanged)
     Q_PROPERTY(QString transportPath READ transportPath NOTIFY stateChanged)
     Q_PROPERTY(bool guestConnected READ guestConnected NOTIFY stateChanged)
@@ -67,6 +69,7 @@ public:
     [[nodiscard]] bool active() const { return m_active; }
     [[nodiscard]] QString roomCode() const { return m_roomCode; }
     [[nodiscard]] QString inviteUrl() const { return m_inviteUrl; }
+    [[nodiscard]] QStringList qrRows() const { return m_qrRows; }
     [[nodiscard]] QString transportMode() const { return m_transportMode; }
     [[nodiscard]] QString transportPath() const { return m_transportPath; }
     [[nodiscard]] bool guestConnected() const { return m_guestConnected; }
@@ -168,6 +171,7 @@ private:
     bool m_active = false;
     QString m_roomCode;
     QString m_inviteUrl;
+    QStringList m_qrRows;
     QString m_transportMode = QStringLiteral("lan");
     QString m_transportPath = QStringLiteral("lan");
     bool m_guestConnected = false;

@@ -57,6 +57,22 @@ pub fn build_relay_urls(relay_url: &str, room_code: &str) -> (String, String) {
     )
 }
 
+pub fn generate_qr_rows(value: &str) -> Vec<String> {
+    qrcode::QrCode::new(value.as_bytes())
+        .map(|code| {
+            let width = code.width();
+            code.to_colors()
+                .chunks(width)
+                .map(|row| {
+                    row.iter()
+                        .map(|c| if matches!(c, qrcode::Color::Dark) { '1' } else { '0' })
+                        .collect()
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[derive(Debug, Clone)]
 pub struct DuoStartConfig {
     pub relay_url: String,
@@ -344,9 +360,11 @@ impl ValkyrDuoHostManager {
         self.cmd_tx = Some(tx);
         self.worker = Some(worker);
 
+        let qr_rows = generate_qr_rows(&invite_url);
         Ok(json!({
             "roomCode": room_code,
             "inviteUrl": invite_url,
+            "qrRows": qr_rows,
             "transportMode": transport_mode,
         }))
     }
@@ -871,8 +889,8 @@ fn run_duo_host_loop(
             send_duo_control(signaling, &mut rtc_host, &json!({ "type": "ping", "ts": now_epoch_ms() }));
         }
 
-        // Sleep briefly or wake immediately when the next media frame arrives
-        let _ = media_sub.recv_timeout(Duration::from_millis(4));
+        // Sleep briefly or wake immediately when the next media frame arrives (without dropping it!)
+        media_sub.wait_for_frame(Duration::from_millis(4));
     }
 
     for rel in arbiter.deactivate() {

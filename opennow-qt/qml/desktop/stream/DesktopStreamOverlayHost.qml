@@ -46,12 +46,14 @@ FocusScope {
     DesktopValkyrDuoOverlay {
         id: duoOverlay
         anchors.fill: parent
-        z: 5
+        visible: Boolean(root.duoController && root.duoController.active) && !root.menuVisible
+        z: 1
     }
 
     DesktopInStreamMenu {
         id: menuView
         anchors.fill: parent
+        z: 10
         opened: root.menuVisible
         onResumeRequested: root.closeOverlay()
         onInviteRequested: if (ShellStore.socialCapabilities
@@ -73,6 +75,7 @@ FocusScope {
     DesktopStreamExitConfirm {
         id: exitView
         anchors.fill: parent
+        z: 20
         opened: root.exitVisible
         onCancelRequested: root.closeOverlay()
         onConfirmRequested: ShellStore.confirmStreamExit()
