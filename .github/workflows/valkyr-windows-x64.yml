@@ -21,7 +21,7 @@ jobs:
       OPENNOW_BUILD_VERSION: "1.0.12"
       # Public half of the in-app update signing key (safe to publish). The private half is
       # the VALKYR_UPDATE_ED25519_PRIVATE_KEY repository secret.
-      VALKYR_UPDATE_PUBLIC_KEY: "__PENDING_PUBLIC_KEY__"
+      VALKYR_UPDATE_PUBLIC_KEY: "0J+qalP7+Pul4HGK59cYoZ0mMyr7pArfnIz3lKXMSdw="
 
     steps:
       - name: Checkout
