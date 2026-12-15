@@ -882,7 +882,7 @@ fn compatible_asset_for_target<'a>(
             .is_some_and(|(_, suffix)| suffix == extension);
         trusted_asset_url(asset)
             && safe_asset_name(&asset.name)
-            && name.contains("qt")
+            && (name.contains("qt") || name.starts_with("valkyr-play-"))
             && name
                 .split(['-', '_', '.'])
                 .any(|token| os_aliases.contains(&token))
@@ -2001,6 +2001,39 @@ mod tests {
                     .is_none()
             );
         }
+    }
+
+    #[test]
+    fn valkyr_release_assets_are_selected_per_platform() {
+        let assets: Vec<_> = [
+            "Valkyr-Play-1.0.12-macOS-arm64.dmg",
+            "Valkyr-Play-1.0.12-Windows-x64.zip",
+            "Valkyr-Play-1.0.12-Windows-x64-setup.exe",
+        ]
+        .into_iter()
+        .map(|name| Asset {
+            browser_download_url: format!("{RELEASE_ASSET_PREFIX}v1.0.12-valkyr-play/{name}"),
+            name: name.to_owned(),
+            size: 123,
+        })
+        .collect();
+        assert_eq!(
+            compatible_asset_for_target(&assets, "macos", "aarch64", "dmg").unwrap().name,
+            "Valkyr-Play-1.0.12-macOS-arm64.dmg"
+        );
+        assert_eq!(
+            compatible_asset_for_target(&assets, "windows", "x86_64", "zip").unwrap().name,
+            "Valkyr-Play-1.0.12-Windows-x64.zip"
+        );
+        assert!(compatible_asset_for_target(&assets, "macos", "x86_64", "dmg").is_none());
+        let foreign = [Asset {
+            browser_download_url:
+                "https://github.com/OpenCloudGaming/OpenNOW/releases/download/v1/Valkyr-Play-1.0.12-macOS-arm64.dmg"
+                    .to_owned(),
+            name: "Valkyr-Play-1.0.12-macOS-arm64.dmg".to_owned(),
+            size: 123,
+        }];
+        assert!(compatible_asset_for_target(&foreign, "macos", "aarch64", "dmg").is_none());
     }
 
     #[test]

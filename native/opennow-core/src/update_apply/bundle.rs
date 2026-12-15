@@ -107,13 +107,21 @@ pub(super) fn extract_dmg(package: &Path, destination: &Path) -> Result<(), Stri
                     path.extension().is_some_and(|value| value == "app") && path.is_dir()
                 })
                 .collect();
-            if apps.len() != 1 || apps[0].file_name().is_none_or(|name| name != "OpenNOW.app") {
-                return Err("DMG must contain exactly one OpenNOW.app bundle".to_owned());
+            // Valkyr Play ships `ValkyrPlay.app`; upstream ships `OpenNOW.app`. Accept the
+            // single bundle under its own name: the caller still checks that it contains the
+            // installed executable layout and the same code-signing identity.
+            let bundle_name = match apps.as_slice() {
+                [app] => app
+                    .file_name()
+                    .filter(|name| super::verification::safe_asset_name(&name.to_string_lossy()))
+                    .map(std::ffi::OsStr::to_owned),
+                _ => None,
             }
+            .ok_or_else(|| "DMG must contain exactly one application bundle".to_owned())?;
             std::fs::create_dir(destination).map_err(|error| error.to_string())?;
             copy_tree(
                 &apps[0],
-                &destination.join("OpenNOW.app"),
+                &destination.join(bundle_name),
                 &mut CopyBudget::new(),
                 CopyPolicy::Bundle,
             )
