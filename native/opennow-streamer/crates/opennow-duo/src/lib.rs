@@ -1,0 +1,14 @@
+//! Valkyr Duo: sharing one GeForce NOW session with a second person.
+//!
+//! Platform-neutral on purpose: the desktop engine and the Android engine both build it.
+//! `tap` carries encoded frames from the GFN session to the Duo host; `arbiter` decides whose
+//! input reaches the game.
+
+pub mod arbiter;
+pub mod tap;
+
+pub use arbiter::{
+    DUO_GUEST_WATCHDOG_TIMEOUT, DuoGamepadState, DuoInputArbiter, DuoMode, DuoTurn,
+    fuse_copilot_gamepads, fuse_stick_pair, is_dangerous_guest_key,
+};
+pub use tap::{DuoEncodedFrame, DuoMediaSubscription};

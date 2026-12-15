@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-use crate::media::{EncodedFrame, MediaCodec};
+use opennow_media_types::{EncodedFrame, MediaCodec};
 
 const DUO_MEDIA_QUEUE_CAPACITY: usize = 64;
 

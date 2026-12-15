@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::media::CapturedInput;
+use opennow_media_types::CapturedInput;
 
 pub const DUO_GUEST_WATCHDOG_TIMEOUT: Duration = Duration::from_millis(1500);
 

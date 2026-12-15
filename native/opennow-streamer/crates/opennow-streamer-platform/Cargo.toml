@@ -18,6 +18,7 @@ linux-ffmpeg-bundled = ["opennow-streamer-platform-linux/ffmpeg-bundled"]
 
 [dependencies]
 opennow-media-types = { path = "../opennow-media-types" }
+opennow-duo = { path = "../opennow-duo" }
 base64.workspace = true
 image.workspace = true
 openh264.workspace = true

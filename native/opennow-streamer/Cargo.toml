@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/opennow-awdl-helper",
+    "crates/opennow-duo",
     "crates/opennow-media-types",
     "crates/opennow-streamer",
     "crates/opennow-streamer-core",
