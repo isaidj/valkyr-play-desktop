@@ -5,6 +5,7 @@
 #include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QNetworkAccessManager>
 #include <QTimer>
 
 class NativeStreamRuntime;
@@ -184,6 +185,10 @@ private:
     void showBanner(const QString &message, const QString &accent);
     void setError(const QString &error);
     void loadConfig();
+    // Relay precedence: typed by hand > client-config.json (remote) > last relay that worked.
+    void recomputeRelay();
+    void rememberResolvedRelay(const QString &url);
+    void fetchRemoteConfig();
     void saveConfig() const;
 
     QPointer<NativeStreamRuntime> m_runtime;
@@ -216,6 +221,10 @@ private:
     QTimer m_bannerTimer;
     QTimer m_requestTimer;
     QTimer m_guestReconnectTimer;
+    QString m_manualRelay;
+    QString m_remoteRelay;
+    QString m_lastRelay;
+    QNetworkAccessManager *m_configNet = nullptr;
     QString m_lastGuestCode;
     QString m_lastGuestHost;
     qint64 m_lastGuestAtMs = 0;

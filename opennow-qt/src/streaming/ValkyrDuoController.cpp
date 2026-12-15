@@ -6,6 +6,10 @@
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QDateTime>
 #include <QSettings>
 #include <QUrl>
@@ -63,6 +67,7 @@ ValkyrDuoController::ValkyrDuoController(NativeStreamRuntime *runtime, QObject *
     });
 
     loadConfig();
+    fetchRemoteConfig();
     setRuntime(runtime);
 }
 
@@ -85,7 +90,11 @@ void ValkyrDuoController::setRuntime(NativeStreamRuntime *runtime)
 void ValkyrDuoController::loadConfig()
 {
     QSettings settings(u"ValkyrPlay"_s, u"ValkyrDuo"_s);
-    m_relayUrl = settings.value(u"relayUrl"_s).toString().trimmed();
+    // Before remote config, "relayUrl" held whatever was last used; keep it as the offline fallback.
+    m_lastRelay = settings.value(u"lastRelay"_s, settings.value(u"relayUrl"_s)).toString().trimmed();
+    m_manualRelay = settings.value(u"manualRelay"_s).toString().trimmed();
+    m_remoteRelay = settings.value(u"remoteRelay"_s).toString().trimmed();
+    recomputeRelay();
     const auto savedName = settings.value(u"hostName"_s).toString().trimmed();
     if (!savedName.isEmpty())
         m_hostName = savedName;
@@ -158,6 +167,9 @@ void ValkyrDuoController::saveConfig() const
 {
     QSettings settings(u"ValkyrPlay"_s, u"ValkyrDuo"_s);
     settings.setValue(u"relayUrl"_s, m_relayUrl);
+    settings.setValue(u"lastRelay"_s, m_lastRelay);
+    settings.setValue(u"manualRelay"_s, m_manualRelay);
+    settings.setValue(u"remoteRelay"_s, m_remoteRelay);
     settings.setValue(u"hostName"_s, m_hostName);
     settings.setValue(u"guestNickname"_s, m_guestNickname);
     settings.setValue(u"avatar"_s, m_myAvatar);
@@ -167,12 +179,57 @@ void ValkyrDuoController::saveConfig() const
 
 void ValkyrDuoController::setRelayUrl(const QString &url)
 {
+    // Only the QML field calls this: what the user types wins; clearing it returns to the remote relay.
     const auto trimmed = url.trimmed();
-    if (m_relayUrl == trimmed)
+    if (m_manualRelay == trimmed)
         return;
-    m_relayUrl = trimmed;
+    m_manualRelay = trimmed;
+    const auto before = m_relayUrl;
+    recomputeRelay();
     saveConfig();
-    emit configChanged();
+    if (before != m_relayUrl)
+        emit configChanged();
+}
+
+void ValkyrDuoController::recomputeRelay()
+{
+    m_relayUrl = !m_manualRelay.isEmpty() ? m_manualRelay : (!m_remoteRelay.isEmpty() ? m_remoteRelay : m_lastRelay);
+}
+
+void ValkyrDuoController::rememberResolvedRelay(const QString &url)
+{
+    const auto trimmed = url.trimmed();
+    if (trimmed.isEmpty() || trimmed == m_lastRelay)
+        return;
+    m_lastRelay = trimmed;
+    const auto before = m_relayUrl;
+    recomputeRelay();
+    saveConfig();
+    if (before != m_relayUrl)
+        emit configChanged();
+}
+
+void ValkyrDuoController::fetchRemoteConfig()
+{
+    if (!m_configNet)
+        m_configNet = new QNetworkAccessManager(this);
+    QNetworkRequest request(QUrl(u"https://raw.githubusercontent.com/isaidj/valkyr-duo-relay/main/client-config.json"_s));
+    request.setTransferTimeout(8000);
+    auto *reply = m_configNet->get(request);
+    QObject::connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError)
+            return;
+        const auto url = QJsonDocument::fromJson(reply->readAll()).object().value(u"relayUrl"_s).toString().trimmed();
+        if (!(url.startsWith(u"https://"_s) || url.startsWith(u"http://"_s)) || url == m_remoteRelay)
+            return;
+        m_remoteRelay = url;
+        const auto before = m_relayUrl;
+        recomputeRelay();
+        saveConfig();
+        if (before != m_relayUrl)
+            emit configChanged();
+    });
 }
 
 void ValkyrDuoController::setHostName(const QString &name)
@@ -561,9 +618,7 @@ void ValkyrDuoController::handleStreamerResponse(const QJsonObject &response)
         const auto data = response.value(u"data"_s).toObject();
         m_guestRoomCode = data.value(u"roomCode"_s).toString();
         const auto resolvedRelay = data.value(u"relayUrl"_s).toString().trimmed();
-        if (!resolvedRelay.isEmpty() && resolvedRelay != m_relayUrl) {
-            setRelayUrl(resolvedRelay);
-        }
+        rememberResolvedRelay(resolvedRelay);
         emit guestStateChanged();
     } else if (type == u"valkyr-duo-guest-left"_s) {
         m_guestConnecting = false;
@@ -586,9 +641,7 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
         m_guestConnecting = event.value(u"connecting"_s).toBool(false);
         m_guestRoomCode = event.value(u"roomCode"_s).toString(m_guestRoomCode);
         const auto resolvedRelay = event.value(u"relayUrl"_s).toString().trimmed();
-        if (!resolvedRelay.isEmpty() && resolvedRelay != m_relayUrl) {
-            setRelayUrl(resolvedRelay);
-        }
+        rememberResolvedRelay(resolvedRelay);
         m_guestHostConnected = event.value(u"hostConnected"_s).toBool(false);
         m_guestHostName = event.value(u"hostName"_s).toString(u"Anfitrión"_s);
         m_guestHostAvatar = sanitizeAvatarId(event.value(u"hostAvatar"_s).toString());

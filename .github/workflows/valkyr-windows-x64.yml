@@ -18,7 +18,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       SDL_VERSION: release-3.2.30
-      OPENNOW_BUILD_VERSION: "1.0.17"
+      OPENNOW_BUILD_VERSION: "1.0.18"
       # Public half of the in-app update signing key (safe to publish). The private half is
       # the VALKYR_UPDATE_ED25519_PRIVATE_KEY repository secret.
       VALKYR_UPDATE_PUBLIC_KEY: "0J+qalP7+Pul4HGK59cYoZ0mMyr7pArfnIz3lKXMSdw="
@@ -127,14 +127,14 @@ jobs:
           $rawZip = @(Get-ChildItem build\qt-packages -Filter *.zip | Select-Object -First 1)
           if ($rawZip.Count -ne 1) { throw "Expected portable ZIP from CPack" }
 
-          $finalZip = Join-Path (Resolve-Path build\qt-packages) "Valkyr-Play-1.0.17-Windows-x64.zip"
+          $finalZip = Join-Path (Resolve-Path build\qt-packages) "Valkyr-Play-1.0.18-Windows-x64.zip"
           Copy-Item -LiteralPath $rawZip[0].FullName -Destination $finalZip -Force
 
           $payload = Join-Path $env:RUNNER_TEMP "valkyr-setup-payload"
           if (Test-Path $payload) { Remove-Item $payload -Recurse -Force }
           Expand-Archive -LiteralPath $finalZip -DestinationPath $payload
 
-          $finalSetup = Join-Path (Resolve-Path build\qt-packages) "Valkyr-Play-1.0.17-Windows-x64-setup.exe"
+          $finalSetup = Join-Path (Resolve-Path build\qt-packages) "Valkyr-Play-1.0.18-Windows-x64-setup.exe"
           .\opennow-qt\packaging\windows\build-setup.ps1 `
             -Payload $payload `
             -Version $env:OPENNOW_BUILD_VERSION `
@@ -157,18 +157,18 @@ jobs:
             exit 1
           fi
           python scripts/valkyr-sign-update.py "$OPENNOW_BUILD_VERSION" \
-            build/qt-packages/Valkyr-Play-1.0.17-Windows-x64.zip
+            build/qt-packages/Valkyr-Play-1.0.18-Windows-x64.zip
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Valkyr-Play-Windows-x64
           path: |
-            build/qt-packages/Valkyr-Play-1.0.17-Windows-x64.zip
-            build/qt-packages/Valkyr-Play-1.0.17-Windows-x64.zip.sha256
-            build/qt-packages/Valkyr-Play-1.0.17-Windows-x64.zip.manifest.json
-            build/qt-packages/Valkyr-Play-1.0.17-Windows-x64-setup.exe
-            build/qt-packages/Valkyr-Play-1.0.17-Windows-x64-setup.exe.sha256
+            build/qt-packages/Valkyr-Play-1.0.18-Windows-x64.zip
+            build/qt-packages/Valkyr-Play-1.0.18-Windows-x64.zip.sha256
+            build/qt-packages/Valkyr-Play-1.0.18-Windows-x64.zip.manifest.json
+            build/qt-packages/Valkyr-Play-1.0.18-Windows-x64-setup.exe
+            build/qt-packages/Valkyr-Play-1.0.18-Windows-x64-setup.exe.sha256
           retention-days: 30
 
       - name: Publish to GitHub Release
@@ -176,16 +176,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.0.17-valkyr-play"
-          NOTES="Valkyr Play v1.0.17 · Valkyr Duo con foto de perfil y nombre: elige entre 45 fotos ilustradas y escribe tu nombre antes de unirte. El anfitrión ve la foto y el nombre de quien se une, y el invitado ve los del anfitrión mientras carga el video. Incluye todo lo de la v1.0.16 (reconexión y confirmación al salir)."
+          TAG="v1.0.18-valkyr-play"
+          NOTES="Valkyr Play v1.0.18 · Valkyr Duo: 48 fotos de perfil y nombre al unirse; el servidor Duo se configura solo (ya no hay que pegar la dirección) y la invitada web envía un diagnóstico de conexión cuando el video no llega."
           gh release create "$TAG" \
-            --title "Valkyr Play v1.0.17 — Reconectar y confirmar salida en Duo" \
+            --title "Valkyr Play v1.0.18 — Reconectar y confirmar salida en Duo" \
             --target "$GITHUB_SHA" \
             --notes "$NOTES" 2>/dev/null || true
           gh release upload "$TAG" \
-            build/qt-packages/Valkyr-Play-1.0.17-Windows-x64-setup.exe \
-            build/qt-packages/Valkyr-Play-1.0.17-Windows-x64-setup.exe.sha256 \
-            build/qt-packages/Valkyr-Play-1.0.17-Windows-x64.zip \
-            build/qt-packages/Valkyr-Play-1.0.17-Windows-x64.zip.sha256 \
-            build/qt-packages/Valkyr-Play-1.0.17-Windows-x64.zip.manifest.json \
+            build/qt-packages/Valkyr-Play-1.0.18-Windows-x64-setup.exe \
+            build/qt-packages/Valkyr-Play-1.0.18-Windows-x64-setup.exe.sha256 \
+            build/qt-packages/Valkyr-Play-1.0.18-Windows-x64.zip \
+            build/qt-packages/Valkyr-Play-1.0.18-Windows-x64.zip.sha256 \
+            build/qt-packages/Valkyr-Play-1.0.18-Windows-x64.zip.manifest.json \
             --clobber
