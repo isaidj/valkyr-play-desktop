@@ -26,7 +26,7 @@ FocusScope {
     }
     readonly property bool profileRouteVisible: route === "accounts" || route === "profile-pin"
     readonly property bool signInVisible: !profileRouteVisible && !ShellStore.authRestorePending
-        && (!ShellStore.signedIn || route === "sign-in")
+        && (route === "sign-in" || (!ShellStore.signedIn && !ShellStore.localMode))
     readonly property bool sessionStartingVisible: !signInVisible
         && (route === "inserting" || (streamVisible && !desktopStream.videoReady))
     readonly property bool streamVisible: !signInVisible && route === "stream"
@@ -82,6 +82,10 @@ FocusScope {
             pageLoader.item.selectedSection = root.settingsSection(value === "updates" ? "settings-updates" : value)
     }
     function contentForRoute(value) {
+        if (ShellStore.localModeActive
+                && (value === "home" || value === "library" || value === "game-detail"
+                    || value === "store" || value === "friends"))
+            return signInRequiredComponent
         if (value === "store") return storeComponent
         if (value === "friends") return friendsComponent
         if (value.indexOf("settings") === 0 || value === "controllers") return settingsComponent
@@ -156,6 +160,7 @@ FocusScope {
         anchors.fill: parent
         visible: root.signInVisible
         z: 50
+        onOfflineRequested: ShellStore.enterLocalMode()
         onSignedIn: if (root.route === "sign-in")
             AppController.navigate(ShellStore.activeSession && ShellStore.sessionOwnerSignedIn() ? "stream" : "home")
     }
@@ -379,6 +384,14 @@ FocusScope {
         }
     }
     Component { id: friendsComponent; DesktopFriendsScreen {} }
+    Component {
+        id: signInRequiredComponent
+        DesktopSignInRequired {
+            title: root.contentRoute === "store" ? qsTr("Inicia sesión para explorar la tienda")
+                 : root.contentRoute === "friends" ? qsTr("Inicia sesión para ver a tus amigos")
+                 : qsTr("Inicia sesión para ver tus juegos")
+        }
+    }
     Component {
         id: settingsComponent
         DesktopSettingsScreen {

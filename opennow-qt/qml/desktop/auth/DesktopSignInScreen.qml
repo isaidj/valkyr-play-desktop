@@ -496,6 +496,33 @@ FocusScope {
                                     ValkyrDuo.openGuestLobby()
                             }
                         }
+                        AbstractButton {
+                            id: localModeButton
+                            objectName: "signInLocalModeButton"
+                            width: parent.width
+                            height: DesktopTokens.px(34)
+                            focusPolicy: Qt.StrongFocus
+                            Accessible.name: localModeLabel.text
+                            contentItem: Text {
+                                id: localModeLabel
+                                text: ShellStore.localMode ? qsTr("Volver sin iniciar sesión") : qsTr("Explorar sin iniciar sesión  →")
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                color: localModeButton.hovered || localModeButton.activeFocus ? DesktopTokens.text : root.mutedInk
+                                font.family: DesktopTokens.bodyFont
+                                font.pixelSize: DesktopTokens.px(12)
+                                font.weight: Font.Bold
+                                font.underline: localModeButton.hovered
+                            }
+                            background: Rectangle {
+                                radius: DesktopTokens.px(10)
+                                color: "transparent"
+                                border.width: localModeButton.activeFocus ? 2 : 0
+                                border.color: DesktopTokens.focus
+                            }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            onClicked: root.offlineRequested()
+                        }
                         Rectangle {
                             objectName: "signInBugReportNotice"
                             width: parent.width

@@ -280,6 +280,7 @@ qt_add_qml_module(opennow-qt
         qml/desktop/auth/DesktopAccountChip.qml
         qml/desktop/auth/DesktopAccountPicker.qml
         qml/desktop/auth/DesktopAccountTile.qml
+        qml/desktop/auth/DesktopSignInRequired.qml
         qml/desktop/auth/DesktopSignInScreen.qml
         qml/desktop/components/DesktopBackdrop.qml
         qml/desktop/components/DesktopBrandLockup.qml

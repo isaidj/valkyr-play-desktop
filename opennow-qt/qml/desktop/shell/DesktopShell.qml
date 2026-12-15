@@ -199,11 +199,64 @@ FocusScope {
             }
         }
 
+        // Valkyr Play: persistent notice while the app is browsed without a session.
+        Rectangle {
+            id: localModeBanner
+            objectName: "desktopLocalModeBanner"
+            readonly property int bannerHeight: ShellStore.localModeActive ? DesktopTokens.px(40) : 0
+            z: 1
+            y: root.headerHeight
+            width: parent.width
+            height: bannerHeight
+            visible: bannerHeight > 0
+            clip: true
+            color: DesktopTokens.raised
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: DesktopTokens.seam }
+            Row {
+                anchors.left: parent.left
+                anchors.leftMargin: DesktopTokens.px(24)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: DesktopTokens.px(10)
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: DesktopTokens.px(8); height: width; radius: width / 2
+                    color: DesktopTokens.amber
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Modo sin sesión")
+                    color: DesktopTokens.text
+                    font.family: DesktopTokens.bodyFont
+                    font.pixelSize: DesktopTokens.px(12)
+                    font.weight: Font.ExtraBold
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: localModeBanner.width >= DesktopTokens.px(620)
+                    text: qsTr("Puedes configurar la app y buscar actualizaciones. Para jugar, inicia sesión.")
+                    color: DesktopTokens.textMuted
+                    font.family: DesktopTokens.bodyFont
+                    font.pixelSize: DesktopTokens.px(12)
+                    font.weight: Font.Medium
+                }
+            }
+            DesktopButton {
+                objectName: "desktopLocalModeSignInButton"
+                anchors.right: parent.right
+                anchors.rightMargin: DesktopTokens.px(16)
+                anchors.verticalCenter: parent.verticalCenter
+                height: DesktopTokens.px(28)
+                primary: true
+                text: qsTr("Iniciar sesión")
+                onClicked: ShellStore.requestSignIn()
+            }
+        }
+
         Item {
             id: contentHost
-            x: 0; y: root.headerHeight
+            x: 0; y: root.headerHeight + localModeBanner.bannerHeight
             width: parent.width
-            height: parent.height - root.headerHeight
+            height: parent.height - root.headerHeight - localModeBanner.bannerHeight
             clip: true
         }
 

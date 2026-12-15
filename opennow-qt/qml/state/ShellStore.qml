@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import QtCore
 import "catalog"
 import "settings"
 import "account"
@@ -873,6 +874,26 @@ QtObject {
     property bool streamInputStateKnown: false
     readonly property bool ready: CoreClient.state === "ready"
     readonly property bool signedIn: Boolean(authSession)
+    // Valkyr Play: browse without a GeForce NOW session (settings, updates, Duo guest).
+    // Remembered across launches; signing in clears it so signing out returns to sign-in.
+    property bool localMode: false
+    readonly property bool localModeActive: localMode && !signedIn && !authRestorePending
+    property Settings localModeSettings: Settings {
+        category: "ValkyrPlay"
+        property alias localMode: root.localMode
+    }
+    onSignedInChanged: if (signedIn) localMode = false
+    function enterLocalMode() {
+        cancelDeviceLogin()
+        addingAccount = false
+        authState = "idle"
+        authMessage = ""
+        localMode = true
+        AppController.navigate("home")
+    }
+    function requestSignIn() {
+        AppController.navigate("sign-in")
+    }
     readonly property string sessionStatus: activeSession
         ? String(activeSession.phase || activeSession.status || "requesting") : "idle"
     readonly property string streamerStatus: streamer ? String(streamer.status || "unknown") : "stopped"
