@@ -250,6 +250,8 @@ pub struct DuoGuestStartConfig {
     pub code_or_invite: String,
     pub fallback_relay_url: String,
     pub nickname: String,
+    /// Profile picture id from the shared Duo avatar atlas; empty for none.
+    pub avatar: String,
     pub controller_only: bool,
 }
 
@@ -321,6 +323,7 @@ impl ValkyrDuoGuestManager {
         let worker_relay = relay_url.clone();
         let worker_ws = ws_url.clone();
         let worker_nick = nickname.clone();
+        let worker_avatar = crate::valkyr_duo::sanitize_avatar_id(&config.avatar);
         let controller_only = config.controller_only;
 
         let worker = thread::Builder::new()
@@ -331,6 +334,7 @@ impl ValkyrDuoGuestManager {
                     worker_relay,
                     worker_ws,
                     worker_nick,
+                    worker_avatar,
                     controller_only,
                     is_lan,
                     rx,
@@ -379,6 +383,7 @@ struct GuestDuoState {
     mode: String,
     turn: String,
     host_name: String,
+    host_avatar: String,
     guest_name: String,
     host_char: String,
     guest_char: String,
@@ -397,6 +402,7 @@ impl GuestDuoState {
             mode: "relay".to_owned(),
             turn: "host".to_owned(),
             host_name: "Anfitrión".to_owned(),
+            host_avatar: String::new(),
             guest_name: nickname,
             host_char: String::new(),
             guest_char: String::new(),
@@ -595,6 +601,7 @@ fn emit_guest_status(
         "relayUrl": relay_url,
         "hostConnected": state.host_connected,
         "hostName": state.host_name,
+        "hostAvatar": state.host_avatar,
         "guestName": state.guest_name,
         "mode": state.mode,
         "turn": state.turn,
@@ -617,6 +624,7 @@ fn run_duo_guest_loop(
     relay_url: String,
     ws_url: String,
     nickname: String,
+    avatar: String,
     controller_only: bool,
     is_lan: bool,
     commands: Receiver<DuoGuestCommand>,
@@ -650,6 +658,7 @@ fn run_duo_guest_loop(
             "type": "hello",
             "role": "guest",
             "name": nickname,
+            "avatar": avatar,
             "platform": std::env::consts::OS,
             "controllerOnly": controller_only,
         }),
@@ -1062,6 +1071,9 @@ fn handle_host_message(
             {
                 state.host_name = name.to_owned();
             }
+            if let Some(id) = msg.get("peerAvatar").and_then(Value::as_str) {
+                state.host_avatar = crate::valkyr_duo::sanitize_avatar_id(id);
+            }
             if let Some(st) = msg.get("state") {
                 apply_duo_state_fields(state, st);
             }
@@ -1074,6 +1086,9 @@ fn handle_host_message(
                     && !name.trim().is_empty()
                 {
                     state.host_name = name.to_owned();
+                }
+                if let Some(id) = msg.get("avatar").and_then(Value::as_str) {
+                    state.host_avatar = crate::valkyr_duo::sanitize_avatar_id(id);
                 }
                 emit_event(json!({
                     "type": "valkyr-duo-guest-event",

@@ -14,6 +14,22 @@
 
 using namespace Qt::StringLiterals;
 
+namespace {
+// Same rule as the relay and the Rust core: avatar ids are short, lowercase [a-z0-9-].
+QString sanitizeAvatarId(const QString &raw)
+{
+    const auto id = raw.trimmed();
+    if (id.isEmpty() || id.size() > 32)
+        return {};
+    for (const QChar c : id) {
+        const auto u = c.unicode();
+        if (!((u >= 'a' && u <= 'z') || (u >= '0' && u <= '9') || u == '-'))
+            return {};
+    }
+    return id;
+}
+} // namespace
+
 ValkyrDuoController::ValkyrDuoController(NativeStreamRuntime *runtime, QObject *parent)
     : QObject(parent)
 {
@@ -78,6 +94,7 @@ void ValkyrDuoController::loadConfig()
         m_guestNickname = savedGuestNick;
     m_hostChar = settings.value(u"hostChar"_s).toString().trimmed();
     m_guestChar = settings.value(u"guestChar"_s).toString().trimmed();
+    m_myAvatar = sanitizeAvatarId(settings.value(u"avatar"_s).toString());
     m_lastGuestCode = settings.value(u"lastGuestCode"_s).toString().trimmed();
     m_lastGuestHost = settings.value(u"lastGuestHost"_s).toString().trimmed();
     m_lastGuestAtMs = settings.value(u"lastGuestAtMs"_s).toLongLong();
@@ -143,6 +160,7 @@ void ValkyrDuoController::saveConfig() const
     settings.setValue(u"relayUrl"_s, m_relayUrl);
     settings.setValue(u"hostName"_s, m_hostName);
     settings.setValue(u"guestNickname"_s, m_guestNickname);
+    settings.setValue(u"avatar"_s, m_myAvatar);
     settings.setValue(u"hostChar"_s, m_hostChar);
     settings.setValue(u"guestChar"_s, m_guestChar);
 }
@@ -175,6 +193,16 @@ void ValkyrDuoController::setGuestNickname(const QString &name)
     if (m_guestNickname == effective)
         return;
     m_guestNickname = effective;
+    saveConfig();
+    emit configChanged();
+}
+
+void ValkyrDuoController::setMyAvatar(const QString &id)
+{
+    const auto clean = sanitizeAvatarId(id);
+    if (m_myAvatar == clean)
+        return;
+    m_myAvatar = clean;
     saveConfig();
     emit configChanged();
 }
@@ -241,6 +269,7 @@ bool ValkyrDuoController::startHost(const QString &gameTitle, bool useCloudRelay
         {u"action"_s, u"start"_s},
         {u"relayUrl"_s, effectiveRelay},
         {u"hostName"_s, m_hostName},
+        {u"hostAvatar"_s, m_myAvatar},
         {u"gameTitle"_s, gameTitle},
         {u"hostChar"_s, m_hostChar},
         {u"guestChar"_s, m_guestChar},
@@ -431,6 +460,7 @@ bool ValkyrDuoController::joinGuest(const QString &codeOrInvite, bool controller
         {u"codeOrInvite"_s, trimmed},
         {u"relayUrl"_s, m_relayUrl},
         {u"nickname"_s, m_guestNickname},
+        {u"avatar"_s, m_myAvatar},
         {u"controllerOnly"_s, controllerOnly},
     });
 }
@@ -561,6 +591,7 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
         }
         m_guestHostConnected = event.value(u"hostConnected"_s).toBool(false);
         m_guestHostName = event.value(u"hostName"_s).toString(u"Anfitrión"_s);
+        m_guestHostAvatar = sanitizeAvatarId(event.value(u"hostAvatar"_s).toString());
         m_guestMode = event.value(u"mode"_s).toString(u"relay"_s);
         m_guestTurn = event.value(u"turn"_s).toString(u"host"_s);
         m_guestHostChar = event.value(u"hostChar"_s).toString();
@@ -662,6 +693,7 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         m_transportPath = event.value(u"transportPath"_s).toString(m_transportMode);
         m_guestConnected = event.value(u"guestConnected"_s).toBool();
         m_guestName = event.value(u"guestName"_s).toString();
+        m_guestAvatar = sanitizeAvatarId(event.value(u"guestAvatar"_s).toString());
         m_mode = event.value(u"mode"_s).toString(u"relay"_s);
         m_turn = event.value(u"turn"_s).toString(u"host"_s);
         m_hostChar = event.value(u"hostChar"_s).toString();

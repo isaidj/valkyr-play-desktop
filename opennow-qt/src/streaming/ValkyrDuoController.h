@@ -21,6 +21,7 @@ class ValkyrDuoController final : public QObject
     Q_PROPERTY(QString transportPath READ transportPath NOTIFY stateChanged)
     Q_PROPERTY(bool guestConnected READ guestConnected NOTIFY stateChanged)
     Q_PROPERTY(QString guestName READ guestName NOTIFY stateChanged)
+    Q_PROPERTY(QString guestAvatar READ guestAvatar NOTIFY stateChanged)
     Q_PROPERTY(QString mode READ mode NOTIFY stateChanged)
     Q_PROPERTY(QString turn READ turn NOTIFY stateChanged)
     Q_PROPERTY(QString hostChar READ hostChar NOTIFY stateChanged)
@@ -33,6 +34,8 @@ class ValkyrDuoController final : public QObject
     Q_PROPERTY(QString relayUrl READ relayUrl WRITE setRelayUrl NOTIFY configChanged)
     Q_PROPERTY(QString hostName READ hostName WRITE setHostName NOTIFY configChanged)
     Q_PROPERTY(QString guestNickname READ guestNickname WRITE setGuestNickname NOTIFY configChanged)
+    // Own profile picture (id in the shared Duo avatar atlas), used both when hosting and joining.
+    Q_PROPERTY(QString myAvatar READ myAvatar WRITE setMyAvatar NOTIFY configChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorChanged)
     Q_PROPERTY(bool laserMode READ laserMode WRITE setLaserMode NOTIFY laserModeChanged)
     Q_PROPERTY(QString pendingRequestMessage READ pendingRequestMessage NOTIFY pendingRequestChanged)
@@ -47,6 +50,7 @@ class ValkyrDuoController final : public QObject
     Q_PROPERTY(QString guestRoomCode READ guestRoomCode NOTIFY guestStateChanged)
     Q_PROPERTY(QString guestInitialCode READ guestInitialCode NOTIFY guestStateChanged)
     Q_PROPERTY(QString guestHostName READ guestHostName NOTIFY guestStateChanged)
+    Q_PROPERTY(QString guestHostAvatar READ guestHostAvatar NOTIFY guestStateChanged)
     Q_PROPERTY(QString guestGameTitle READ guestGameTitle NOTIFY guestStateChanged)
     Q_PROPERTY(QString guestMode READ guestMode NOTIFY guestStateChanged)
     Q_PROPERTY(QString guestTurn READ guestTurn NOTIFY guestStateChanged)
@@ -79,6 +83,9 @@ public:
     [[nodiscard]] QString transportPath() const { return m_transportPath; }
     [[nodiscard]] bool guestConnected() const { return m_guestConnected; }
     [[nodiscard]] QString guestName() const { return m_guestName; }
+    [[nodiscard]] QString guestAvatar() const { return m_guestAvatar; }
+    [[nodiscard]] QString myAvatar() const { return m_myAvatar; }
+    [[nodiscard]] QString guestHostAvatar() const { return m_guestHostAvatar; }
     [[nodiscard]] QString mode() const { return m_mode; }
     [[nodiscard]] QString turn() const { return m_turn; }
     [[nodiscard]] QString hostChar() const { return m_hostChar; }
@@ -122,6 +129,7 @@ public:
     Q_INVOKABLE void setRelayUrl(const QString &url);
     Q_INVOKABLE void setHostName(const QString &name);
     Q_INVOKABLE void setGuestNickname(const QString &name);
+    Q_INVOKABLE void setMyAvatar(const QString &id);
     Q_INVOKABLE void setLaserMode(bool enabled);
     Q_INVOKABLE void toggleLaserMode();
     Q_INVOKABLE QString clipboardText() const;
@@ -187,6 +195,9 @@ private:
     QString m_transportPath = QStringLiteral("lan");
     bool m_guestConnected = false;
     QString m_guestName;
+    QString m_guestAvatar;
+    QString m_myAvatar;
+    QString m_guestHostAvatar;
     QString m_mode = QStringLiteral("relay");
     QString m_turn = QStringLiteral("host");
     QString m_hostChar;

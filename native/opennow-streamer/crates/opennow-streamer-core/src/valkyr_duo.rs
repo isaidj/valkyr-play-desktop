@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
@@ -79,12 +80,32 @@ pub struct DuoStartConfig {
     pub relay_url: String,
     pub room_code: Option<String>,
     pub host_name: String,
+    /// Profile picture id from the shared Duo avatar atlas (e.g. "zorro-2"); empty for none.
+    pub host_avatar: String,
     pub game_title: String,
     pub host_char: String,
     pub guest_char: String,
     pub mode: DuoMode,
     pub video_mode: String,
     pub allow_guest_kb_mouse: bool,
+}
+
+/// Avatar ids are the wire protocol shared by every client: short, lowercase, `[a-z0-9-]`.
+/// Anything else is dropped so a peer cannot inject arbitrary text into the UI.
+pub fn sanitize_avatar_id(raw: &str) -> String {
+    let id = raw.trim();
+    if !id.is_empty()
+        && id.len() <= 32
+        && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        id.to_owned()
+    } else {
+        String::new()
+    }
+}
+
+fn avatar_field(msg: &Value, key: &str) -> String {
+    msg.get(key).and_then(Value::as_str).map(sanitize_avatar_id).unwrap_or_default()
 }
 
 #[derive(Debug, Clone)]
@@ -319,6 +340,7 @@ impl ValkyrDuoHostManager {
                     "type": "hello",
                     "role": "host",
                     "name": config.host_name,
+                    "avatar": sanitize_avatar_id(&config.host_avatar),
                     "platform": std::env::consts::OS,
                     "game": config.game_title,
                 })
@@ -417,6 +439,9 @@ fn run_duo_host_loop(
         config.host_name
     };
     let mut guest_name = "Invitado".to_owned();
+    let host_avatar = sanitize_avatar_id(&config.host_avatar);
+    // Read by emit_status (a closure shared by every branch below), written when the guest joins.
+    let guest_avatar = RefCell::new(String::new());
     let mut host_char = config.host_char;
     let mut guest_char = config.guest_char;
     let game_title = config.game_title;
@@ -476,6 +501,7 @@ fn run_duo_host_loop(
             "transportPath": if p2p_open { "p2p" } else { transport_mode.as_str() },
             "guestConnected": guest_connected,
             "guestName": guest_name,
+            "guestAvatar": guest_avatar.borrow().as_str(),
             "mode": mode.as_str(),
             "turn": turn.as_str(),
             "hostChar": host_char,
@@ -674,6 +700,7 @@ fn run_duo_host_loop(
                         .and_then(Value::as_str)
                         .unwrap_or("Invitado")
                         .to_owned();
+                    *guest_avatar.borrow_mut() = avatar_field(&msg, "avatar");
                     guest_connected = true;
                     let _ = arbiter.set_guest_connected(true);
                     let state_msg = build_state_msg(
@@ -688,6 +715,7 @@ fn run_duo_host_loop(
                         "iceServers": [],
                         "peerConnected": true,
                         "peerName": host_name,
+                        "peerAvatar": host_avatar,
                         "state": state_msg,
                     }));
                     signaling.send_json(&state_msg);
@@ -707,6 +735,7 @@ fn run_duo_host_loop(
                         .unwrap_or(false);
                     if already_there {
                         guest_connected = true;
+                        *guest_avatar.borrow_mut() = avatar_field(&msg, "peerAvatar");
                         guest_name = msg
                             .get("peerName")
                             .and_then(Value::as_str)
@@ -730,6 +759,7 @@ fn run_duo_host_loop(
                 "peer_joined" => {
                     if msg.get("role").and_then(Value::as_str) == Some("guest") {
                         guest_connected = true;
+                        *guest_avatar.borrow_mut() = avatar_field(&msg, "avatar");
                         guest_name = msg
                             .get("name")
                             .and_then(Value::as_str)
@@ -1182,6 +1212,17 @@ impl KeyframeGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn avatar_ids_are_sanitized() {
+        assert_eq!(sanitize_avatar_id("zorro-2"), "zorro-2");
+        assert_eq!(sanitize_avatar_id(" mago-3 "), "mago-3");
+        assert_eq!(sanitize_avatar_id("Zorro"), "");
+        assert_eq!(sanitize_avatar_id("<img src=x>"), "");
+        assert_eq!(sanitize_avatar_id(&"a".repeat(33)), "");
+        assert_eq!(avatar_field(&json!({"avatar": "oso-1"}), "avatar"), "oso-1");
+        assert_eq!(avatar_field(&json!({"avatar": 7}), "avatar"), "");
+    }
 
     #[test]
     fn gamepad_seq_drops_stale_reordered_states() {

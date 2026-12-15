@@ -372,6 +372,9 @@ qt_add_qml_module(opennow-qt
         qml/desktop/stream/DesktopValkyrDuoGuestScreen.qml
         qml/desktop/stream/DesktopValkyrDuoOverlay.qml
         qml/desktop/stream/DesktopValkyrDuoPage.qml
+        qml/desktop/stream/DuoAvatar.qml
+        qml/desktop/stream/DuoAvatarPicker.qml
+        qml/desktop/stream/DuoAvatarCatalog.js
         qml/desktop/updates/DesktopUpdateChip.qml
         qml/desktop/updates/DesktopUpdateHeadline.qml
         qml/desktop/updates/DesktopUpdatePanel.qml
@@ -441,6 +444,7 @@ qt_add_qml_module(opennow-qt
         res/icons/store-ubisoft.svg
         res/icons/store-battlenet.svg
         res/brand/opennow-mark.png
+        res/duo/duo-avatars.png
         res/sounds/launch-air.wav
         res/sounds/launch-open.wav
         res/brand/signin-hero.jpg

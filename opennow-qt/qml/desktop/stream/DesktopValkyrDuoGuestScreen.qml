@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import OpenNOW
+import "DuoAvatarCatalog.js" as Catalog
 
 FocusScope {
     id: root
@@ -16,6 +17,32 @@ FocusScope {
     focus: visible
 
     property bool showOptions: false
+    // The name is asked up front so the host sees who joined (it used to hide under "Opciones").
+    readonly property bool nameReady: guestNickField.text.trim().length > 0
+
+    function tryJoin(code) {
+        const trimmed = String(code || "").trim()
+        if (!root.duo || trimmed.length === 0)
+            return
+        if (!root.nameReady) {
+            guestNickField.forceActiveFocus()
+            return
+        }
+        root.duo.setGuestNickname(guestNickField.text)
+        root.duo.joinGuest(trimmed, root.controllerOnlyChoice)
+    }
+
+    Component.onCompleted: {
+        if (root.duo && !root.duo.myAvatar)
+            root.duo.setMyAvatar(Catalog.randomId())
+    }
+
+    DuoAvatarPicker {
+        id: guestAvatarPicker
+        parent: Overlay.overlay
+        selectedId: root.duo ? root.duo.myAvatar : ""
+        onPicked: (id) => { if (root.duo) root.duo.setMyAvatar(id) }
+    }
     property bool controllerOnlyChoice: false
 
     ListModel { id: laserPingsModel }
@@ -247,6 +274,72 @@ FocusScope {
                         }
                     }
 
+                    // Profile: picture + name, both shown to the host when joining.
+                    Row {
+                        objectName: "duoGuestProfileRow"
+                        width: parent.width
+                        spacing: DesktopTokens.px(12)
+
+                        Item {
+                            width: DesktopTokens.px(56)
+                            height: width
+                            DuoAvatar {
+                                anchors.fill: parent
+                                avatarId: root.duo ? root.duo.myAvatar : ""
+                                fallbackName: guestNickField.text
+                                ringColor: avatarHover.hovered ? "#FFB020" : "#33FFFFFF"
+                            }
+                            Rectangle {
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                width: DesktopTokens.px(20)
+                                height: width
+                                radius: width / 2
+                                color: "#FF3B5C"
+                                border.width: 2
+                                border.color: "#111626"
+                                Text { anchors.centerIn: parent; text: "✎"; color: "#FFFFFF"; font.pixelSize: DesktopTokens.px(10) }
+                            }
+                            HoverHandler { id: avatarHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: guestAvatarPicker.open() }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Elegir tu foto de perfil")
+                        }
+
+                        Column {
+                            width: parent.width - DesktopTokens.px(68)
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: DesktopTokens.px(4)
+                            Text {
+                                text: qsTr("Tu nombre")
+                                color: "#98A2BD"
+                                font.family: DesktopTokens.bodyFont
+                                font.pixelSize: DesktopTokens.px(11)
+                                font.weight: Font.DemiBold
+                            }
+                            TextField {
+                                id: guestNickField
+                                width: parent.width
+                                height: DesktopTokens.px(40)
+                                maximumLength: 24
+                                text: root.duo && root.duo.guestNickname !== "Invitado" ? root.duo.guestNickname : ""
+                                placeholderText: qsTr("¿Cómo te llamas?")
+                                color: "#F5F7FF"
+                                placeholderTextColor: "#707B97"
+                                font.pixelSize: DesktopTokens.px(13)
+                                selectByMouse: true
+                                background: Rectangle {
+                                    radius: DesktopTokens.px(10)
+                                    color: "#090C15"
+                                    border.width: guestNickField.activeFocus ? 2 : 1
+                                    border.color: guestNickField.activeFocus ? "#FF3B5C" : "#2A3248"
+                                }
+                                onTextEdited: if (root.duo && text.trim().length > 0) root.duo.setGuestNickname(text)
+                                Keys.onReturnPressed: codeField.forceActiveFocus()
+                            }
+                        }
+                    }
+
                     TextField {
                         id: codeField
                         width: parent.width
@@ -265,14 +358,8 @@ FocusScope {
                             border.width: codeField.activeFocus ? 2 : 1
                             border.color: codeField.activeFocus ? "#FF3B5C" : "#2A3248"
                         }
-                        Keys.onReturnPressed: {
-                            if (root.duo && text.trim().length > 0)
-                                root.duo.joinGuest(text.trim(), root.controllerOnlyChoice)
-                        }
-                        Keys.onEnterPressed: {
-                            if (root.duo && text.trim().length > 0)
-                                root.duo.joinGuest(text.trim(), root.controllerOnlyChoice)
-                        }
+                        Keys.onReturnPressed: root.tryJoin(text)
+                        Keys.onEnterPressed: root.tryJoin(text)
                     }
 
                     Row {
@@ -301,7 +388,7 @@ FocusScope {
                                     const pasted = root.duo.clipboardText()
                                     if (pasted.length > 0) {
                                         codeField.text = pasted
-                                        root.duo.joinGuest(pasted, root.controllerOnlyChoice)
+                                        root.tryJoin(pasted)
                                     }
                                 }
                             }
@@ -311,7 +398,7 @@ FocusScope {
                             width: parent.width - Math.round((parent.width - DesktopTokens.px(10)) * 0.42) - DesktopTokens.px(10)
                             height: DesktopTokens.px(44)
                             radius: DesktopTokens.px(12)
-                            color: codeField.text.trim().length === 0
+                            color: codeField.text.trim().length === 0 || !root.nameReady
                                 ? "#44FF3B5C"
                                 : (joinNowHover.hovered ? "#FFFF4D6B" : "#FF3B5C")
                             Text {
@@ -324,10 +411,7 @@ FocusScope {
                             }
                             HoverHandler { id: joinNowHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
-                                onTapped: {
-                                    if (root.duo && codeField.text.trim().length > 0)
-                                        root.duo.joinGuest(codeField.text.trim(), root.controllerOnlyChoice)
-                                }
+                                onTapped: root.tryJoin(codeField.text)
                             }
                         }
                     }
@@ -417,32 +501,6 @@ FocusScope {
                         width: parent.width
                         spacing: DesktopTokens.px(10)
 
-                        Column {
-                            width: parent.width
-                            spacing: DesktopTokens.px(4)
-                            Text {
-                                text: qsTr("Tu nombre")
-                                color: "#98A2BD"
-                                font.pixelSize: DesktopTokens.px(11)
-                                font.weight: Font.DemiBold
-                            }
-                            TextField {
-                                id: guestNickField
-                                width: parent.width
-                                height: DesktopTokens.px(38)
-                                text: root.duo ? root.duo.guestNickname : "Invitado"
-                                placeholderText: qsTr("Invitado")
-                                color: "#F5F7FF"
-                                placeholderTextColor: "#707B97"
-                                font.pixelSize: DesktopTokens.px(12)
-                                background: Rectangle {
-                                    radius: DesktopTokens.px(9)
-                                    color: "#090C15"
-                                    border.color: guestNickField.activeFocus ? "#FF3B5C" : "#24FFFFFF"
-                                }
-                                onTextEdited: if (root.duo) root.duo.setGuestNickname(text)
-                            }
-                        }
 
                         Rectangle {
                             width: parent.width
@@ -622,6 +680,15 @@ FocusScope {
                 BusyIndicator {
                     anchors.horizontalCenter: parent.horizontalCenter
                     running: parent.parent.visible
+                }
+                DuoAvatar {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: Boolean(root.duo && root.duo.guestHostConnected && root.duo.guestHostAvatar)
+                    width: DesktopTokens.px(84)
+                    height: width
+                    ringWidth: 3
+                    ringColor: "#D9DEEA"
+                    avatarId: root.duo ? root.duo.guestHostAvatar : ""
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter

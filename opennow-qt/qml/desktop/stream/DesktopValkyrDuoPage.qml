@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import OpenNOW
+import "DuoAvatarCatalog.js" as Catalog
 
 FocusScope {
     id: root
@@ -25,6 +26,18 @@ FocusScope {
     property bool connectionSettingsExpanded: String(duo.relayUrl || "").length === 0
     property bool advancedOptionsExpanded: false
     property string copiedNotice: ""
+
+    Component.onCompleted: {
+        if (root.duo.setMyAvatar && !root.duo.myAvatar)
+            root.duo.setMyAvatar(Catalog.randomId())
+    }
+
+    DuoAvatarPicker {
+        id: hostAvatarPicker
+        parent: Overlay.overlay
+        selectedId: root.duo.myAvatar || ""
+        onPicked: (id) => { if (root.duo.setMyAvatar) root.duo.setMyAvatar(id) }
+    }
 
     Timer {
         id: copiedTimer
@@ -79,8 +92,19 @@ FocusScope {
                 }
             }
 
+            DuoAvatar {
+                id: guestFace
+                visible: root.duo.active && root.duo.guestConnected
+                width: visible ? 38 : 0
+                height: 38
+                anchors.verticalCenter: parent.verticalCenter
+                avatarId: root.duo.guestAvatar || ""
+                fallbackName: root.duo.guestName || "I"
+                ringColor: "#6EE7B7"
+            }
+
             Column {
-                width: parent.width - 52
+                width: parent.width - 52 - (guestFace.visible ? guestFace.width + 12 : 0)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
                 Text {
@@ -324,6 +348,47 @@ FocusScope {
                         anchors.fill: parent
                         anchors.margins: 12
                         spacing: 10
+
+                        // Who the guest will see: own picture and name.
+                        Row {
+                            objectName: "duoHostProfileRow"
+                            width: parent.width
+                            spacing: 10
+                            Item {
+                                width: 48
+                                height: 48
+                                DuoAvatar {
+                                    anchors.fill: parent
+                                    avatarId: root.duo.myAvatar || ""
+                                    fallbackName: hostNameField.text
+                                    ringColor: hostAvatarHover.hovered ? "#FFB020" : "#33FFFFFF"
+                                }
+                                HoverHandler { id: hostAvatarHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: hostAvatarPicker.open() }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Elegir tu foto de perfil")
+                            }
+                            TextField {
+                                id: hostNameField
+                                width: parent.width - 58
+                                height: 40
+                                anchors.verticalCenter: parent.verticalCenter
+                                maximumLength: 24
+                                text: root.duo.hostName === "Anfitrión" ? "" : (root.duo.hostName || "")
+                                placeholderText: qsTr("Tu nombre (lo verá tu invitado)")
+                                color: "#F5F7FF"
+                                placeholderTextColor: "#707B97"
+                                font.pixelSize: 13
+                                selectByMouse: true
+                                background: Rectangle {
+                                    radius: 10
+                                    color: "#090C15"
+                                    border.width: hostNameField.activeFocus ? 2 : 1
+                                    border.color: hostNameField.activeFocus ? "#FF3B5C" : "#2A3248"
+                                }
+                                onTextEdited: if (root.duo.setHostName) root.duo.setHostName(text)
+                            }
+                        }
 
                         DesktopStreamDrawerButton {
                             width: parent.width

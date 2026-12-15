@@ -832,6 +832,11 @@ fn handle_valkyr_duo_command(
                     .and_then(Value::as_str)
                     .unwrap_or("Anfitrión")
                     .to_owned(),
+                host_avatar: raw
+                    .get("hostAvatar")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
                 game_title: raw
                     .get("gameTitle")
                     .and_then(Value::as_str)
@@ -970,6 +975,11 @@ fn handle_valkyr_duo_guest_command(
                     .get("nickname")
                     .and_then(Value::as_str)
                     .unwrap_or("Invitado")
+                    .to_owned(),
+                avatar: raw
+                    .get("avatar")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
                     .to_owned(),
                 controller_only: raw
                     .get("controllerOnly")
