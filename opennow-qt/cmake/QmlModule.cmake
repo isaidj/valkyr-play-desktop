@@ -368,6 +368,7 @@ qt_add_qml_module(opennow-qt
         qml/desktop/stream/DesktopStreamStats.qml
         qml/desktop/stream/DesktopStreamToast.qml
         qml/desktop/stream/DesktopStreamToasts.qml
+        qml/desktop/stream/DesktopValkyrDuoGuestScreen.qml
         qml/desktop/stream/DesktopValkyrDuoOverlay.qml
         qml/desktop/stream/DesktopValkyrDuoPage.qml
         qml/desktop/updates/DesktopUpdateChip.qml

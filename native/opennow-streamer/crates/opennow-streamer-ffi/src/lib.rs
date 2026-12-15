@@ -12,6 +12,9 @@ use opennow_streamer_core::presentation_timing::{
 use opennow_streamer_core::valkyr_duo::{
     DuoHostCommand, DuoStartConfig, ValkyrDuoHostManager,
 };
+use opennow_streamer_core::valkyr_duo_guest::{
+    DuoGuestCommand, DuoGuestStartConfig, ValkyrDuoGuestManager,
+};
 use opennow_streamer_core::{Engine, EngineCancellation, EventSender, StartupToken};
 use opennow_streamer_hid::generic::{
     GenericAdmission, GenericDevice, GenericError, GenericInterface, GenericReport,
@@ -942,6 +945,88 @@ fn handle_valkyr_duo_command(
     }
 }
 
+fn handle_valkyr_duo_guest_command(
+    duo_guest: &mut ValkyrDuoGuestManager,
+    duo_host: &mut ValkyrDuoHostManager,
+    raw: &Value,
+) -> Value {
+    let id = raw.get("id").and_then(Value::as_str);
+    let action = raw.get("action").and_then(Value::as_str).unwrap_or("");
+    match action {
+        "join" => {
+            duo_host.stop();
+            let cfg = DuoGuestStartConfig {
+                code_or_invite: raw
+                    .get("codeOrInvite")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                fallback_relay_url: raw
+                    .get("relayUrl")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                nickname: raw
+                    .get("nickname")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Invitado")
+                    .to_owned(),
+                controller_only: raw
+                    .get("controllerOnly")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            };
+            match duo_guest.join(cfg) {
+                Ok(data) => duo_reply(id, "valkyr-duo-guest-joined", data),
+                Err(msg) => error(id, "valkyr-duo-guest-join-failed", msg),
+            }
+        }
+        "leave" => {
+            duo_guest.stop();
+            duo_reply(id, "valkyr-duo-guest-left", json!({ "stopped": true }))
+        }
+        "request-control" => {
+            let message = raw
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("pide el mando")
+                .to_owned();
+            let ok = duo_guest.send_command(DuoGuestCommand::RequestControl { message });
+            duo_reply(id, "valkyr-duo-guest-updated", json!({ "ok": ok }))
+        }
+        "panic-handoff" => {
+            let reason = raw
+                .get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or("salvame")
+                .to_owned();
+            let ok = duo_guest.send_command(DuoGuestCommand::PanicHandoff { reason });
+            duo_reply(id, "valkyr-duo-guest-updated", json!({ "ok": ok }))
+        }
+        "laser-ping" => {
+            let x = raw.get("x").and_then(Value::as_f64).unwrap_or(0.5);
+            let y = raw.get("y").and_then(Value::as_f64).unwrap_or(0.5);
+            let color = raw
+                .get("color")
+                .and_then(Value::as_str)
+                .unwrap_or("#38BDF8")
+                .to_owned();
+            let label = raw
+                .get("label")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let ok = duo_guest.send_command(DuoGuestCommand::SendLaserPing { x, y, color, label });
+            duo_reply(id, "valkyr-duo-guest-updated", json!({ "ok": ok }))
+        }
+        _ => error(
+            id,
+            "invalid-duo-guest-action",
+            format!("Unknown Valkyr Duo Guest action: {action}"),
+        ),
+    }
+}
+
 fn run_engine(
     commands: Receiver<WorkerCommand>,
     responses: SyncSender<Value>,
@@ -957,24 +1042,46 @@ fn run_engine(
             input.submit_duo_input(captured);
         })
     };
-    let emit_event = Arc::new(move |event: Value| {
+    let emit_event: Arc<dyn Fn(Value) + Send + Sync> = Arc::new(move |event: Value| {
         let _ = duo_events.try_send(event);
     });
-    let mut duo = ValkyrDuoHostManager::new(duo_input.duo_arbiter(), submit_input, emit_event);
+    let mut duo = ValkyrDuoHostManager::new(
+        duo_input.duo_arbiter(),
+        submit_input,
+        Arc::clone(&emit_event),
+    );
+    let mut duo_guest = ValkyrDuoGuestManager::new(
+        engine.media_runtime(),
+        duo_input.queue(),
+        emit_event,
+    );
 
     while let Ok(command) = commands.recv() {
         let (bytes, token) = match command {
             WorkerCommand::Send(bytes, token) => (bytes, token),
             WorkerCommand::Destroy => break,
         };
-        if let Ok(raw) = serde_json::from_slice::<Value>(&bytes)
-            && raw.get("type").and_then(Value::as_str) == Some("valkyr-duo")
-        {
-            let reply = handle_valkyr_duo_command(&mut duo, &raw);
-            if responses.send(reply).is_err() {
-                break;
+        if let Ok(raw) = serde_json::from_slice::<Value>(&bytes) {
+            match raw.get("type").and_then(Value::as_str) {
+                Some("valkyr-duo") => {
+                    if raw.get("action").and_then(Value::as_str) == Some("start") {
+                        duo_guest.stop();
+                    }
+                    let reply = handle_valkyr_duo_command(&mut duo, &raw);
+                    if responses.send(reply).is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                Some("valkyr-duo-guest") => {
+                    let reply = handle_valkyr_duo_guest_command(&mut duo_guest, &mut duo, &raw);
+                    if responses.send(reply).is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                _ => {}
             }
-            continue;
         }
         let command: Command = match serde_json::from_slice(&bytes) {
             Ok(command) => command,
@@ -989,13 +1096,18 @@ fn run_engine(
             }
         };
         let stop_duo = matches!(command.kind.as_str(), "stop" | "shutdown");
+        if command.kind.as_str() == "start" {
+            duo_guest.stop();
+        }
         let (messages, keep_running) = engine.handle_with_startup_token(command, token);
         if stop_duo {
             duo.stop();
+            duo_guest.stop();
         }
         for message in messages {
             if responses.send(message).is_err() {
                 duo.stop();
+                duo_guest.stop();
                 return;
             }
         }
@@ -1004,6 +1116,7 @@ fn run_engine(
         }
     }
     duo.stop();
+    duo_guest.stop();
 }
 
 fn graphics_context(

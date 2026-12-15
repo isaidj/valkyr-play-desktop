@@ -11,6 +11,7 @@ class NativeStreamRuntime;
 class ValkyrDuoController final : public QObject
 {
     Q_OBJECT
+    // Host session state
     Q_PROPERTY(bool active READ active NOTIFY stateChanged)
     Q_PROPERTY(QString roomCode READ roomCode NOTIFY stateChanged)
     Q_PROPERTY(QString inviteUrl READ inviteUrl NOTIFY stateChanged)
@@ -25,13 +26,37 @@ class ValkyrDuoController final : public QObject
     Q_PROPERTY(QString videoMode READ videoMode NOTIFY stateChanged)
     Q_PROPERTY(bool allowGuestKbMouse READ allowGuestKbMouse NOTIFY stateChanged)
     Q_PROPERTY(int rttMs READ rttMs NOTIFY rttChanged)
+
+    // Shared config & feedback
     Q_PROPERTY(QString relayUrl READ relayUrl WRITE setRelayUrl NOTIFY configChanged)
     Q_PROPERTY(QString hostName READ hostName WRITE setHostName NOTIFY configChanged)
+    Q_PROPERTY(QString guestNickname READ guestNickname WRITE setGuestNickname NOTIFY configChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorChanged)
     Q_PROPERTY(bool laserMode READ laserMode WRITE setLaserMode NOTIFY laserModeChanged)
     Q_PROPERTY(QString pendingRequestMessage READ pendingRequestMessage NOTIFY pendingRequestChanged)
     Q_PROPERTY(QString bannerMessage READ bannerMessage NOTIFY bannerChanged)
     Q_PROPERTY(QString bannerAccent READ bannerAccent NOTIFY bannerChanged)
+
+    // Native in-app Guest session state
+    Q_PROPERTY(bool guestScreenOpen READ guestScreenOpen NOTIFY guestStateChanged)
+    Q_PROPERTY(bool guestActive READ guestActive NOTIFY guestStateChanged)
+    Q_PROPERTY(bool guestConnecting READ guestConnecting NOTIFY guestStateChanged)
+    Q_PROPERTY(bool guestHostConnected READ guestHostConnected NOTIFY guestStateChanged)
+    Q_PROPERTY(QString guestRoomCode READ guestRoomCode NOTIFY guestStateChanged)
+    Q_PROPERTY(QString guestInitialCode READ guestInitialCode NOTIFY guestStateChanged)
+    Q_PROPERTY(QString guestHostName READ guestHostName NOTIFY guestStateChanged)
+    Q_PROPERTY(QString guestGameTitle READ guestGameTitle NOTIFY guestStateChanged)
+    Q_PROPERTY(QString guestMode READ guestMode NOTIFY guestStateChanged)
+    Q_PROPERTY(QString guestTurn READ guestTurn NOTIFY guestStateChanged)
+    Q_PROPERTY(QString guestHostChar READ guestHostChar NOTIFY guestStateChanged)
+    Q_PROPERTY(QString guestGuestChar READ guestGuestChar NOTIFY guestStateChanged)
+    Q_PROPERTY(bool guestHasVideo READ guestHasVideo NOTIFY guestStateChanged)
+    Q_PROPERTY(bool guestControllerOnly READ guestControllerOnly NOTIFY guestStateChanged)
+    Q_PROPERTY(bool guestAllowKbMouse READ guestAllowKbMouse NOTIFY guestStateChanged)
+    Q_PROPERTY(bool guestCanControl READ guestCanControl NOTIFY guestStateChanged)
+    Q_PROPERTY(bool guestPendingRequest READ guestPendingRequest NOTIFY guestStateChanged)
+    Q_PROPERTY(QString guestTransportPath READ guestTransportPath NOTIFY guestStateChanged)
+    Q_PROPERTY(int guestRttMs READ guestRttMs NOTIFY guestRttChanged)
 
 public:
     explicit ValkyrDuoController(NativeStreamRuntime *runtime = nullptr,
@@ -55,17 +80,41 @@ public:
     [[nodiscard]] int rttMs() const { return m_rttMs; }
     [[nodiscard]] QString relayUrl() const { return m_relayUrl; }
     [[nodiscard]] QString hostName() const { return m_hostName; }
+    [[nodiscard]] QString guestNickname() const { return m_guestNickname; }
     [[nodiscard]] QString lastError() const { return m_lastError; }
     [[nodiscard]] bool laserMode() const { return m_laserMode; }
     [[nodiscard]] QString pendingRequestMessage() const { return m_pendingRequestMessage; }
     [[nodiscard]] QString bannerMessage() const { return m_bannerMessage; }
     [[nodiscard]] QString bannerAccent() const { return m_bannerAccent; }
 
+    [[nodiscard]] bool guestScreenOpen() const { return m_guestScreenOpen; }
+    [[nodiscard]] bool guestActive() const { return m_guestActive; }
+    [[nodiscard]] bool guestConnecting() const { return m_guestConnecting; }
+    [[nodiscard]] bool guestHostConnected() const { return m_guestHostConnected; }
+    [[nodiscard]] QString guestRoomCode() const { return m_guestRoomCode; }
+    [[nodiscard]] QString guestInitialCode() const { return m_guestInitialCode; }
+    [[nodiscard]] QString guestHostName() const { return m_guestHostName; }
+    [[nodiscard]] QString guestGameTitle() const { return m_guestGameTitle; }
+    [[nodiscard]] QString guestMode() const { return m_guestMode; }
+    [[nodiscard]] QString guestTurn() const { return m_guestTurn; }
+    [[nodiscard]] QString guestHostChar() const { return m_guestHostChar; }
+    [[nodiscard]] QString guestGuestChar() const { return m_guestGuestChar; }
+    [[nodiscard]] bool guestHasVideo() const { return m_guestHasVideo; }
+    [[nodiscard]] bool guestControllerOnly() const { return m_guestControllerOnly; }
+    [[nodiscard]] bool guestAllowKbMouse() const { return m_guestAllowKbMouse; }
+    [[nodiscard]] bool guestCanControl() const { return m_guestCanControl; }
+    [[nodiscard]] bool guestPendingRequest() const { return m_guestPendingRequest; }
+    [[nodiscard]] QString guestTransportPath() const { return m_guestTransportPath; }
+    [[nodiscard]] int guestRttMs() const { return m_guestRttMs; }
+
     Q_INVOKABLE void setRelayUrl(const QString &url);
     Q_INVOKABLE void setHostName(const QString &name);
+    Q_INVOKABLE void setGuestNickname(const QString &name);
     Q_INVOKABLE void setLaserMode(bool enabled);
     Q_INVOKABLE void toggleLaserMode();
+    Q_INVOKABLE QString clipboardText() const;
 
+    // Host actions
     Q_INVOKABLE bool startHost(const QString &gameTitle, bool useCloudRelay);
     Q_INVOKABLE bool stopHost();
     Q_INVOKABLE bool setMode(const QString &mode);
@@ -80,9 +129,20 @@ public:
     Q_INVOKABLE bool openGuestInBrowser(const QString &roomCode,
                                         const QString &customRelayUrl = {});
 
+    // Native in-app Guest actions
+    Q_INVOKABLE void openGuestLobby(const QString &initialCodeOrLink = {});
+    Q_INVOKABLE void closeGuestLobby();
+    Q_INVOKABLE bool joinGuest(const QString &codeOrInvite, bool controllerOnly = false);
+    Q_INVOKABLE bool leaveGuest();
+    Q_INVOKABLE bool guestRequestControl();
+    Q_INVOKABLE bool guestPanicHandoff();
+    Q_INVOKABLE bool guestSendLaserPing(double x, double y);
+
 signals:
     void stateChanged();
     void rttChanged();
+    void guestStateChanged();
+    void guestRttChanged();
     void configChanged();
     void errorChanged();
     void laserModeChanged();
@@ -97,6 +157,8 @@ private slots:
 
 private:
     bool sendDuoCommand(const QJsonObject &payload);
+    bool sendGuestCommand(const QJsonObject &payload);
+    void handleGuestEvent(const QJsonObject &event);
     void showBanner(const QString &message, const QString &accent);
     void setError(const QString &error);
     void loadConfig();
@@ -119,6 +181,7 @@ private:
     int m_rttMs = -1;
     QString m_relayUrl;
     QString m_hostName = QStringLiteral("Anfitrión");
+    QString m_guestNickname = QStringLiteral("Invitado");
     QString m_lastError;
     bool m_laserMode = false;
     QString m_pendingRequestMessage;
@@ -126,4 +189,25 @@ private:
     QString m_bannerAccent = QStringLiteral("#10B981");
     QTimer m_bannerTimer;
     QTimer m_requestTimer;
+
+    // Native in-app Guest state
+    bool m_guestScreenOpen = false;
+    bool m_guestActive = false;
+    bool m_guestConnecting = false;
+    bool m_guestHostConnected = false;
+    QString m_guestRoomCode;
+    QString m_guestInitialCode;
+    QString m_guestHostName = QStringLiteral("Anfitrión");
+    QString m_guestGameTitle;
+    QString m_guestMode = QStringLiteral("relay");
+    QString m_guestTurn = QStringLiteral("host");
+    QString m_guestHostChar;
+    QString m_guestGuestChar;
+    bool m_guestHasVideo = false;
+    bool m_guestControllerOnly = false;
+    bool m_guestAllowKbMouse = false;
+    bool m_guestCanControl = false;
+    bool m_guestPendingRequest = false;
+    QString m_guestTransportPath = QStringLiteral("wss");
+    int m_guestRttMs = -1;
 };

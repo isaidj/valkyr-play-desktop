@@ -15,28 +15,28 @@
   #error Compile with /DDestinationConflictMessage from locales/en.json
 #endif
 
-#define AppName "OpenNOW"
+#define AppName "Valkyr Play"
 #define AppExeName "OpenNOW.exe"
-#define AppPublisher "OpenCloudGaming"
+#define AppPublisher "Valkyr Play"
 #define StableUpgradeCode "{6E81F7AE-B19D-4E87-A94A-2B2F01EBF762}"
 #define NightlyUpgradeCode "{9661F4F8-656C-4B64-9035-01B04F4822B1}"
 #define SupporterUpgradeCode "{B3AF8A40-5F44-445A-AD99-CECE00593601}"
 
 [Setup]
-AppId={{7E2A9C14-6B0D-4E58-9F31-0C8A5D2B6E17}
+AppId={{9B4F2A18-7C3E-4E91-A82D-5F1E9C4B2D73}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-AppPublisherURL=https://github.com/OpenCloudGaming/OpenNOW
-AppSupportURL=https://github.com/OpenCloudGaming/OpenNOW
-DefaultDirName={localappdata}\OpenNOW
+AppPublisherURL=https://github.com/isaidj/valkyr-play-desktop
+AppSupportURL=https://github.com/isaidj/valkyr-play-desktop
+DefaultDirName={localappdata}\ValkyrPlay
 DisableDirPage=no
 AppendDefaultDirName=yes
 AllowRootDirectory=no
 UsePreviousAppDir=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-OutputBaseFilename=OpenNOW-setup
+OutputBaseFilename=Valkyr-Play-setup
 OutputDir=output
 Compression=lzma2
 SolidCompression=yes

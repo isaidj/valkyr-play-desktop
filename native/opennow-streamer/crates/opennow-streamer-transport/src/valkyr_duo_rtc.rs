@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 
 use str0m::channel::ChannelId;
 use str0m::format::Codec;
-use str0m::media::{Direction, Frequency, MediaKind, MediaTime, Mid, Pt};
+use str0m::media::{Direction, Frequency, KeyframeRequestKind, MediaKind, MediaTime, Mid, Pt};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
-use str0m::change::{SdpAnswer, SdpPendingOffer};
+use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
 
 const STUN_MAGIC_COOKIE: u32 = 0x2112_A442;
 
@@ -448,6 +448,286 @@ impl ValkyrDuoRtcHost {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct DuoGuestMediaFrame {
+    pub mid: String,
+    pub codec: DuoMediaCodec,
+    pub data: Arc<[u8]>,
+    pub timestamp: u64,
+    pub clock_rate_hz: u32,
+    pub channels: u8,
+    pub keyframe: bool,
+    pub contiguous: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum DuoGuestRtcEvent {
+    IceConnected,
+    IceDisconnected,
+    DataChannelOpen,
+    DataChannelMessage(String),
+    MediaFrame(DuoGuestMediaFrame),
+}
+
+/// WebRTC Guest peer backed by `str0m 0.23` for Valkyr Duo native in-app playback.
+/// Receives H.264/H.265/AV1 video + Opus audio frames and sends input over `"valkyr-duo"`.
+pub struct ValkyrDuoRtcGuest {
+    socket: UdpSocket,
+    local_addr: SocketAddr,
+    rtc: Rtc,
+    video_mid: Option<Mid>,
+    channel_id: Option<ChannelId>,
+    channel_open: bool,
+    ice_connected: bool,
+    video_reference_ready: bool,
+    last_keyframe_req: Option<Instant>,
+    recv_buf: Vec<u8>,
+}
+
+impl ValkyrDuoRtcGuest {
+    /// Accepts a Host SDP offer and returns `(guest, answer_sdp)`.
+    pub fn accept_offer(offer_sdp: &str, enable_stun: bool) -> Result<(Self, String), String> {
+        crate::install_crypto();
+        let lan_ip = discover_lan_ipv4();
+        let bind_addr = SocketAddr::new(IpAddr::V4(lan_ip), 0);
+        let socket = UdpSocket::bind(bind_addr)
+            .or_else(|_| UdpSocket::bind("0.0.0.0:0"))
+            .map_err(|e| format!("failed to bind Valkyr Duo Guest UDP socket: {e}"))?;
+        let local_addr = socket
+            .local_addr()
+            .map_err(|e| format!("failed to query Guest UDP socket address: {e}"))?;
+
+        let srflx = if enable_stun && !lan_ip.is_loopback() {
+            probe_stun_reflexive(&socket, "stun.cloudflare.com:3478")
+                .or_else(|| probe_stun_reflexive(&socket, "stun.l.google.com:19302"))
+        } else {
+            None
+        };
+
+        socket
+            .set_nonblocking(true)
+            .map_err(|e| format!("failed to set Guest UDP socket nonblocking: {e}"))?;
+
+        let now = Instant::now();
+        let mut rtc = RtcConfig::new()
+            .enable_opus(true)
+            .enable_h264(true)
+            .enable_h265(true)
+            .enable_av1(true)
+            .build(now);
+
+        if let Ok(host_cand) = Candidate::host(local_addr, "udp") {
+            rtc.add_local_candidate(host_cand);
+        }
+        if let Some(public_addr) = srflx
+            && public_addr != local_addr
+        {
+            let cand_line = format!(
+                "candidate:2 1 udp 1694498815 {} {} typ srflx raddr {} rport {}",
+                public_addr.ip(),
+                public_addr.port(),
+                local_addr.ip(),
+                local_addr.port()
+            );
+            if let Ok(srflx_cand) = Candidate::from_sdp_string(&cand_line) {
+                rtc.add_local_candidate(srflx_cand);
+            }
+        }
+
+        let offer = SdpOffer::from_sdp_string(offer_sdp)
+            .map_err(|e| format!("invalid Host SDP offer: {e}"))?;
+        let answer = rtc
+            .sdp_api()
+            .accept_offer(offer)
+            .map_err(|e| format!("failed to create Guest SDP answer: {e}"))?;
+
+        Ok((
+            Self {
+                socket,
+                local_addr,
+                rtc,
+                video_mid: None,
+                channel_id: None,
+                channel_open: false,
+                ice_connected: false,
+                video_reference_ready: false,
+                last_keyframe_req: None,
+                recv_buf: vec![0u8; 65_536],
+            },
+            answer.to_sdp_string(),
+        ))
+    }
+
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    pub fn is_data_channel_open(&self) -> bool {
+        self.channel_open
+    }
+
+    pub fn is_ice_connected(&self) -> bool {
+        self.ice_connected
+    }
+
+    pub fn add_remote_candidate(&mut self, candidate_str: &str) {
+        let trimmed = candidate_str.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let cleaned = trimmed.strip_prefix("a=").unwrap_or(trimmed);
+        if let Ok(candidate) = Candidate::from_sdp_string(cleaned) {
+            self.rtc.add_remote_candidate(candidate);
+        }
+    }
+
+    pub fn send_text(&mut self, text: &str) -> bool {
+        if !self.channel_open {
+            return false;
+        }
+        let Some(cid) = self.channel_id else {
+            return false;
+        };
+        if let Some(mut chan) = self.rtc.channel(cid) {
+            chan.write(false, text.as_bytes()).is_ok()
+        } else {
+            false
+        }
+    }
+
+    pub fn request_keyframe(&mut self) {
+        let Some(mid) = self.video_mid else {
+            return;
+        };
+        let now = Instant::now();
+        if self
+            .last_keyframe_req
+            .is_some_and(|last| now.duration_since(last) < Duration::from_millis(450))
+        {
+            return;
+        }
+        if let Some(mut writer) = self.rtc.writer(mid) {
+            let kind = [KeyframeRequestKind::Pli, KeyframeRequestKind::Fir]
+                .into_iter()
+                .find(|k| writer.is_request_keyframe_possible(*k));
+            if let Some(kind) = kind
+                && writer.request_keyframe(None, kind).is_ok()
+            {
+                self.last_keyframe_req = Some(now);
+            }
+        }
+    }
+
+    pub fn poll(&mut self) -> Vec<DuoGuestRtcEvent> {
+        let mut events = Vec::new();
+        let now = Instant::now();
+
+        loop {
+            match self.socket.recv_from(&mut self.recv_buf) {
+                Ok((len, source)) => {
+                    if let Ok(receive) = Receive::new(
+                        Protocol::Udp,
+                        source,
+                        self.local_addr,
+                        &self.recv_buf[..len],
+                    ) {
+                        let _ = self.rtc.handle_input(Input::Receive(now, receive));
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                Err(_) => break,
+            }
+        }
+
+        let _ = self.rtc.handle_input(Input::Timeout(now));
+
+        for _ in 0..256 {
+            let Ok(output) = self.rtc.poll_output() else {
+                break;
+            };
+            match output {
+                Output::Transmit(tx) => {
+                    let _ = self.socket.send_to(&tx.contents, tx.destination);
+                }
+                Output::Timeout(_) => break,
+                Output::Event(ev) => match ev {
+                    Event::IceConnectionStateChange(state) => match state {
+                        IceConnectionState::Connected | IceConnectionState::Completed => {
+                            if !self.ice_connected {
+                                self.ice_connected = true;
+                                self.video_reference_ready = false;
+                                events.push(DuoGuestRtcEvent::IceConnected);
+                            }
+                        }
+                        IceConnectionState::Disconnected => {
+                            if self.ice_connected {
+                                self.ice_connected = false;
+                                events.push(DuoGuestRtcEvent::IceDisconnected);
+                            }
+                        }
+                        _ => {}
+                    },
+                    Event::MediaAdded(added) => {
+                        if added.kind == MediaKind::Video {
+                            self.video_mid = Some(added.mid);
+                        }
+                    }
+                    Event::ChannelOpen(cid, _) => {
+                        self.channel_id = Some(cid);
+                        self.channel_open = true;
+                        events.push(DuoGuestRtcEvent::DataChannelOpen);
+                    }
+                    Event::ChannelClose(cid) => {
+                        if self.channel_id == Some(cid) {
+                            self.channel_open = false;
+                        }
+                    }
+                    Event::ChannelData(data) => {
+                        if let Ok(text) = std::str::from_utf8(&data.data) {
+                            events.push(DuoGuestRtcEvent::DataChannelMessage(text.to_owned()));
+                        }
+                    }
+                    Event::MediaData(data) => {
+                        let spec = data.params.spec();
+                        let codec = match spec.codec {
+                            Codec::H264 => DuoMediaCodec::H264,
+                            Codec::H265 => DuoMediaCodec::H265,
+                            Codec::Av1 => DuoMediaCodec::Av1,
+                            Codec::Opus => DuoMediaCodec::Opus,
+                            _ => continue,
+                        };
+                        let is_video = codec != DuoMediaCodec::Opus;
+                        let keyframe = data.is_keyframe();
+                        if is_video {
+                            self.video_mid = Some(data.mid);
+                            if !data.contiguous {
+                                self.video_reference_ready = false;
+                            }
+                            if !self.video_reference_ready && !keyframe {
+                                self.request_keyframe();
+                                continue;
+                            }
+                            self.video_reference_ready |= keyframe;
+                        }
+                        events.push(DuoGuestRtcEvent::MediaFrame(DuoGuestMediaFrame {
+                            mid: data.mid.to_string(),
+                            codec,
+                            data: Arc::from(data.data),
+                            timestamp: data.time.numer() & u64::from(u32::MAX),
+                            clock_rate_hz: data.time.denom(),
+                            channels: spec.channels.unwrap_or(2),
+                            keyframe,
+                            contiguous: data.contiguous,
+                        }));
+                    }
+                    _ => {}
+                },
+            }
+        }
+        events
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -477,11 +757,52 @@ mod tests {
     }
 
     #[test]
-    fn duo_rtc_host_generates_valid_sdp_offer_with_video_audio_and_datachannel() {
-        let (host, offer) = ValkyrDuoRtcHost::create_offer(false).expect("offer");
+    fn duo_rtc_host_and_guest_complete_sdp_and_datachannel_handshake() {
+        let (mut host, offer) = ValkyrDuoRtcHost::create_offer(false).expect("offer");
         assert!(offer.contains("m=video"));
         assert!(offer.contains("m=audio"));
         assert!(offer.contains("m=application"));
         assert!(host.local_addr().port() > 0);
+
+        let (mut guest, answer) = ValkyrDuoRtcGuest::accept_offer(&offer, false).expect("answer");
+        assert!(answer.contains("m=video"));
+        assert!(answer.contains("m=audio"));
+        assert!(answer.contains("m=application"));
+        host.accept_answer(&answer).expect("accept answer");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut guest_got_msg = false;
+        let mut host_got_msg = false;
+        let mut host_sent = false;
+        let mut guest_sent = false;
+
+        while Instant::now() < deadline && !(guest_got_msg && host_got_msg) {
+            for ev in host.poll() {
+                if let DuoRtcEvent::DataChannelMessage(txt) = ev
+                    && txt == "hello-host"
+                {
+                    host_got_msg = true;
+                }
+            }
+            for ev in guest.poll() {
+                if let DuoGuestRtcEvent::DataChannelMessage(txt) = ev
+                    && txt == "hello-guest"
+                {
+                    guest_got_msg = true;
+                }
+            }
+            if host.is_data_channel_open() && !host_sent {
+                host_sent = host.send_text("hello-guest");
+            }
+            if guest.is_data_channel_open() && !guest_sent {
+                guest_sent = guest.send_text("hello-host");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        assert!(host.is_ice_connected());
+        assert!(guest.is_ice_connected());
+        assert!(guest_got_msg);
+        assert!(host_got_msg);
     }
 }

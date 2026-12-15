@@ -177,6 +177,61 @@ html, body {
   gap: 2px;
 }
 
+.options-accordion {
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  padding: 10px 14px;
+}
+
+.options-accordion summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.options-accordion summary::-webkit-details-marker {
+  display: none;
+}
+
+.options-accordion summary::after {
+  content: "▾";
+  font-size: 13px;
+}
+
+.options-accordion[open] summary::after {
+  content: "▴";
+}
+
+.options-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.app-open-link {
+  display: block;
+  text-align: center;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.app-open-link:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+
 .toggle-copy strong {
   font-size: 14px;
 }
@@ -770,7 +825,7 @@ html, body {
       </header>
 
       <p class="join-subtitle">
-        Únete a la partida en vivo desde PC, Mac o celular — sin cuenta de GeForce NOW y con relevo de mando instantáneo.
+        Únete a una partida compartida con el código de sala. No necesitas cuenta de GeForce NOW.
       </p>
 
       <form id="joinForm" class="join-form" autocomplete="off">
@@ -786,40 +841,42 @@ html, body {
           />
         </label>
 
-        <label class="field">
-          <span>Tu nombre</span>
-          <input
-            id="nicknameInput"
-            type="text"
-            maxlength="24"
-            placeholder="Tu apodo"
-          />
-        </label>
-
-        <label class="toggle-row">
-          <input id="controllerOnlyInput" type="checkbox" />
-          <span class="toggle-copy">
-            <strong>Modo Solo Mando</strong>
-            <small>Actívalo si ya estás viendo el juego por Discord o pantalla compartida</small>
-          </span>
-        </label>
-
         <button id="joinBtn" type="submit" class="btn-primary">
-          Entrar a la sala
+          Unirme a la partida
         </button>
+
+        <a id="openAndroidAppLink" class="app-open-link" hidden>
+          Abrir en la app Valkyr Play (Android)
+        </a>
+
+        <details class="options-accordion">
+          <summary>Opciones</summary>
+          <div class="options-body">
+            <label class="field">
+              <span>Tu nombre</span>
+              <input
+                id="nicknameInput"
+                type="text"
+                maxlength="24"
+                placeholder="Invitado"
+              />
+            </label>
+
+            <label class="toggle-row">
+              <input id="controllerOnlyInput" type="checkbox" />
+              <span class="toggle-copy">
+                <strong>Modo Solo Mando</strong>
+                <small>Actívalo si ya ves el juego en Discord o en otra pantalla</small>
+              </span>
+            </label>
+          </div>
+        </details>
 
         <p id="joinError" class="join-error" hidden></p>
       </form>
 
-      <div class="join-features">
-        <div class="feature-chip"><span>🔄</span> Relevo 0 ms</div>
-        <div class="feature-chip"><span>🤝</span> Copiloto</div>
-        <div class="feature-chip"><span>🆘</span> ¡Sálvame!</div>
-        <div class="feature-chip"><span>👆</span> Puntero Láser</div>
-      </div>
-
       <footer class="gamepad-status-bar">
-        <span id="lobbyGamepadStatus" class="pill-muted">🎮 Conecta un mando Bluetooth/USB o usa controles táctiles</span>
+        <span id="lobbyGamepadStatus" class="pill-muted">Conecta un mando Bluetooth/USB o usa los controles táctiles</span>
       </footer>
     </section>
   </main>
@@ -832,7 +889,6 @@ html, body {
       <!-- Controller-Only Backdrop when Video is Off -->
       <div id="controllerOnlyBackdrop" class="controller-only-backdrop" hidden>
         <div class="co-card">
-          <div class="co-icon">🎮</div>
           <h2 id="coGameTitle">Valkyr Duo — Modo Solo Mando</h2>
           <p id="coHint">Tu mando y botones están conectados en tiempo real con el anfitrión.</p>
           <div id="coLivePad" class="co-live-pad">Sin actividad reciente</div>
@@ -848,7 +904,7 @@ html, body {
 
       <!-- Audio Unmute Gate (Autoplay Policy Friendly) -->
       <button id="unmuteBtn" class="unmute-banner" hidden>
-        🔊 Toca aquí para activar audio del juego
+        Toca aquí para activar el audio del juego
       </button>
 
       <!-- Laser Pointer Layer -->
@@ -875,19 +931,19 @@ html, body {
 
         <div class="hud-actions">
           <button id="requestControlBtn" class="hud-btn hud-btn-request" hidden>
-            ✋ Pedir mando
+            Pedir mando
           </button>
           <button id="panicBtn" class="hud-btn hud-btn-panic" hidden>
-            🆘 ¡Sálvame!
+            ¡Sálvame!
           </button>
           <button id="laserToggleBtn" class="hud-btn" title="Toca la pantalla para señalar sin quitar el mando">
-            👆 Láser
+            Láser
           </button>
           <button id="kbMouseBtn" class="hud-btn" hidden title="Capturar ratón y teclado">
-            ⌨️ Ratón/Teclado
+            Ratón / Teclado
           </button>
           <button id="touchToggleBtn" class="hud-btn" title="Mostrar u ocultar mando táctil">
-            📱 Táctil
+            Táctil
           </button>
           <button id="fullscreenBtn" class="hud-btn" title="Pantalla completa">
             ⛶
@@ -1905,7 +1961,7 @@ ui.requestControlBtn.addEventListener("click", () => {
   setTimeout(() => {
     if (state.pendingRequest) {
       state.pendingRequest = false;
-      ui.requestControlBtn.textContent = "✋ Pedir mando";
+      ui.requestControlBtn.textContent = "Pedir mando";
       ui.requestControlBtn.disabled = false;
     }
   }, 8000);
@@ -1915,7 +1971,7 @@ ui.panicBtn.addEventListener("click", () => {
   sendNeutralGamepadNow();
   sendControl({ type: "panic_handoff", reason: "salvame" });
   if (navigator.vibrate) navigator.vibrate([50, 30, 80]);
-  showTurnBanner(`🆘 ¡Sálvame! Control devuelto a ${state.duo.hostName}`, "#FF3B5C");
+  showTurnBanner(`¡Sálvame! Control devuelto a ${state.duo.hostName}`, "#FF3B5C");
 });
 
 ui.laserToggleBtn.addEventListener("click", () => {
@@ -1923,7 +1979,7 @@ ui.laserToggleBtn.addEventListener("click", () => {
   ui.laserToggleBtn.classList.toggle("active", state.laserMode);
   ui.videoStage.classList.toggle("laser-active", state.laserMode);
   if (state.laserMode) {
-    showToast("👆 Modo Láser activo: toca el video para señalar");
+    showToast("Modo Láser activo: toca el video para señalar");
   }
 });
 
@@ -1964,6 +2020,19 @@ ui.fullscreenBtn.addEventListener("click", () => {
 ui.leaveBtn.addEventListener("click", leaveRoom);
 
 /* ==================== BOOTSTRAP ==================== */
+function updateAndroidAppDeepLink() {
+  const link = $("openAndroidAppLink");
+  if (!link) return;
+  const isAndroid = /Android/i.test(navigator.userAgent || "");
+  const code = (ui.roomCodeInput.value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (isAndroid && code.length >= 4 && window.location.origin.startsWith("http")) {
+    link.href = `valkyrplay://duo/${encodeURIComponent(code)}?relay=${encodeURIComponent(window.location.origin)}`;
+    link.hidden = false;
+  } else {
+    link.hidden = true;
+  }
+}
+
 function init() {
   setupTouchControls();
   setupKbMouseForwarding();
@@ -1980,6 +2049,8 @@ function init() {
   if (initialCode) {
     ui.roomCodeInput.value = initialCode;
   }
+  updateAndroidAppDeepLink();
+  ui.roomCodeInput.addEventListener("input", updateAndroidAppDeepLink);
 }
 
 init();

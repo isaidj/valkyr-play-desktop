@@ -2,7 +2,9 @@
 
 #include "streaming/NativeStreamRuntime.h"
 
+#include <QClipboard>
 #include <QDesktopServices>
+#include <QGuiApplication>
 #include <QSettings>
 #include <QUrl>
 
@@ -58,6 +60,9 @@ void ValkyrDuoController::loadConfig()
     const auto savedName = settings.value(u"hostName"_s).toString().trimmed();
     if (!savedName.isEmpty())
         m_hostName = savedName;
+    const auto savedGuestNick = settings.value(u"guestNickname"_s).toString().trimmed();
+    if (!savedGuestNick.isEmpty())
+        m_guestNickname = savedGuestNick;
     m_hostChar = settings.value(u"hostChar"_s).toString().trimmed();
     m_guestChar = settings.value(u"guestChar"_s).toString().trimmed();
 }
@@ -67,6 +72,7 @@ void ValkyrDuoController::saveConfig() const
     QSettings settings(u"ValkyrPlay"_s, u"ValkyrDuo"_s);
     settings.setValue(u"relayUrl"_s, m_relayUrl);
     settings.setValue(u"hostName"_s, m_hostName);
+    settings.setValue(u"guestNickname"_s, m_guestNickname);
     settings.setValue(u"hostChar"_s, m_hostChar);
     settings.setValue(u"guestChar"_s, m_guestChar);
 }
@@ -92,6 +98,17 @@ void ValkyrDuoController::setHostName(const QString &name)
     emit configChanged();
 }
 
+void ValkyrDuoController::setGuestNickname(const QString &name)
+{
+    const auto trimmed = name.trimmed();
+    const auto effective = trimmed.isEmpty() ? u"Invitado"_s : trimmed.left(28);
+    if (m_guestNickname == effective)
+        return;
+    m_guestNickname = effective;
+    saveConfig();
+    emit configChanged();
+}
+
 void ValkyrDuoController::setLaserMode(bool enabled)
 {
     if (m_laserMode == enabled)
@@ -105,14 +122,40 @@ void ValkyrDuoController::toggleLaserMode()
     setLaserMode(!m_laserMode);
 }
 
+QString ValkyrDuoController::clipboardText() const
+{
+    if (auto *cb = QGuiApplication::clipboard())
+        return cb->text().trimmed();
+    return {};
+}
+
 bool ValkyrDuoController::sendDuoCommand(const QJsonObject &payload)
 {
     if (!m_runtime) {
         setError(u"El motor de streaming no está disponible."_s);
         return false;
     }
+    if (!m_runtime->running() && !m_runtime->start()) {
+        setError(u"No se pudo iniciar el motor de streaming."_s);
+        return false;
+    }
     QJsonObject command = payload;
     command.insert(u"type"_s, u"valkyr-duo"_s);
+    return m_runtime->send(command);
+}
+
+bool ValkyrDuoController::sendGuestCommand(const QJsonObject &payload)
+{
+    if (!m_runtime) {
+        setError(u"El motor de streaming no está disponible."_s);
+        return false;
+    }
+    if (!m_runtime->running() && !m_runtime->start()) {
+        setError(u"No se pudo iniciar el motor de streaming."_s);
+        return false;
+    }
+    QJsonObject command = payload;
+    command.insert(u"type"_s, u"valkyr-duo-guest"_s);
     return m_runtime->send(command);
 }
 
@@ -183,7 +226,7 @@ bool ValkyrDuoController::reclaimControl()
 {
     if (!m_active)
         return false;
-    showBanner(u"🎮 Control recuperado"_s, u"#10B981"_s);
+    showBanner(u"Control recuperado"_s, u"#10B981"_s);
     return setTurn(u"host"_s);
 }
 
@@ -274,12 +317,118 @@ bool ValkyrDuoController::openGuestInBrowser(const QString &roomCode,
     return QDesktopServices::openUrl(QUrl(base + u"/join/"_s + code));
 }
 
+void ValkyrDuoController::openGuestLobby(const QString &initialCodeOrLink)
+{
+    setError({});
+    if (!initialCodeOrLink.trimmed().isEmpty()) {
+        m_guestInitialCode = initialCodeOrLink.trimmed();
+    }
+    m_guestScreenOpen = true;
+    emit guestStateChanged();
+}
+
+void ValkyrDuoController::closeGuestLobby()
+{
+    if (m_guestActive || m_guestConnecting) {
+        leaveGuest();
+    }
+    setLaserMode(false);
+    if (m_guestScreenOpen) {
+        m_guestScreenOpen = false;
+        emit guestStateChanged();
+    }
+}
+
+bool ValkyrDuoController::joinGuest(const QString &codeOrInvite, bool controllerOnly)
+{
+    const auto trimmed = codeOrInvite.trimmed();
+    if (trimmed.isEmpty()) {
+        setError(u"Ingresa el código de sala o pega el enlace de invitación."_s);
+        return false;
+    }
+    setError({});
+    m_guestScreenOpen = true;
+    m_guestConnecting = true;
+    m_guestHasVideo = false;
+    m_guestPendingRequest = false;
+    m_guestControllerOnly = controllerOnly;
+    emit guestStateChanged();
+
+    return sendGuestCommand(QJsonObject{
+        {u"action"_s, u"join"_s},
+        {u"codeOrInvite"_s, trimmed},
+        {u"relayUrl"_s, m_relayUrl},
+        {u"nickname"_s, m_guestNickname},
+        {u"controllerOnly"_s, controllerOnly},
+    });
+}
+
+bool ValkyrDuoController::leaveGuest()
+{
+    setLaserMode(false);
+    m_guestPendingRequest = false;
+    m_guestConnecting = false;
+    m_guestActive = false;
+    m_guestHostConnected = false;
+    m_guestHasVideo = false;
+    m_guestCanControl = false;
+    m_guestRttMs = -1;
+    emit guestStateChanged();
+    emit guestRttChanged();
+    return sendGuestCommand(QJsonObject{{u"action"_s, u"leave"_s}});
+}
+
+bool ValkyrDuoController::guestRequestControl()
+{
+    if (!m_guestActive || !m_guestHostConnected)
+        return false;
+    m_guestPendingRequest = true;
+    emit guestStateChanged();
+    return sendGuestCommand(QJsonObject{
+        {u"action"_s, u"request-control"_s},
+        {u"message"_s, u"pide el mando"_s},
+    });
+}
+
+bool ValkyrDuoController::guestPanicHandoff()
+{
+    if (!m_guestActive || !m_guestHostConnected)
+        return false;
+    showBanner(u"Mando devuelto al instante"_s, u"#FF3B5C"_s);
+    return sendGuestCommand(QJsonObject{
+        {u"action"_s, u"panic-handoff"_s},
+        {u"reason"_s, u"salvame"_s},
+    });
+}
+
+bool ValkyrDuoController::guestSendLaserPing(double x, double y)
+{
+    if (!m_guestActive)
+        return false;
+    const double cx = std::clamp(x, 0.0, 1.0);
+    const double cy = std::clamp(y, 0.0, 1.0);
+    const QString label = m_guestGuestChar.isEmpty() ? m_guestNickname : m_guestGuestChar;
+    emit laserPingReceived(cx, cy, u"#38BDF8"_s, label, u"guest"_s);
+    return sendGuestCommand(QJsonObject{
+        {u"action"_s, u"laser-ping"_s},
+        {u"x"_s, cx},
+        {u"y"_s, cy},
+        {u"color"_s, u"#38BDF8"_s},
+        {u"label"_s, label},
+    });
+}
+
 void ValkyrDuoController::handleStreamerResponse(const QJsonObject &response)
 {
     const auto type = response.value(u"type"_s).toString();
     if (type == u"error"_s) {
         const auto code = response.value(u"code"_s).toString();
-        if (code.startsWith(u"valkyr-duo"_s) || code.startsWith(u"invalid-duo"_s)) {
+        if (code.startsWith(u"valkyr-duo-guest"_s) || code.startsWith(u"invalid-duo-guest"_s)) {
+            m_guestConnecting = false;
+            m_guestActive = false;
+            setError(response.value(u"message"_s).toString());
+            emit guestStateChanged();
+        } else if (code.startsWith(u"valkyr-duo"_s) || code.startsWith(u"invalid-duo"_s)) {
             setError(response.value(u"message"_s).toString());
         }
         return;
@@ -298,12 +447,119 @@ void ValkyrDuoController::handleStreamerResponse(const QJsonObject &response)
         m_rttMs = -1;
         emit stateChanged();
         emit rttChanged();
+    } else if (type == u"valkyr-duo-guest-joined"_s) {
+        setError({});
+        const auto data = response.value(u"data"_s).toObject();
+        m_guestRoomCode = data.value(u"roomCode"_s).toString();
+        const auto resolvedRelay = data.value(u"relayUrl"_s).toString().trimmed();
+        if (!resolvedRelay.isEmpty() && resolvedRelay != m_relayUrl) {
+            setRelayUrl(resolvedRelay);
+        }
+        emit guestStateChanged();
+    } else if (type == u"valkyr-duo-guest-left"_s) {
+        m_guestConnecting = false;
+        m_guestActive = false;
+        m_guestHostConnected = false;
+        m_guestHasVideo = false;
+        m_guestCanControl = false;
+        m_guestPendingRequest = false;
+        m_guestRttMs = -1;
+        emit guestStateChanged();
+        emit guestRttChanged();
+    }
+}
+
+void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
+{
+    const auto kind = event.value(u"event"_s).toString();
+    if (kind == u"status"_s) {
+        m_guestActive = event.value(u"active"_s).toBool(false);
+        m_guestConnecting = event.value(u"connecting"_s).toBool(false);
+        m_guestRoomCode = event.value(u"roomCode"_s).toString(m_guestRoomCode);
+        const auto resolvedRelay = event.value(u"relayUrl"_s).toString().trimmed();
+        if (!resolvedRelay.isEmpty() && resolvedRelay != m_relayUrl) {
+            setRelayUrl(resolvedRelay);
+        }
+        m_guestHostConnected = event.value(u"hostConnected"_s).toBool(false);
+        m_guestHostName = event.value(u"hostName"_s).toString(u"Anfitrión"_s);
+        m_guestMode = event.value(u"mode"_s).toString(u"relay"_s);
+        m_guestTurn = event.value(u"turn"_s).toString(u"host"_s);
+        m_guestHostChar = event.value(u"hostChar"_s).toString();
+        m_guestGuestChar = event.value(u"guestChar"_s).toString();
+        m_guestGameTitle = event.value(u"gameTitle"_s).toString();
+        m_guestControllerOnly = event.value(u"controllerOnly"_s).toBool(false);
+        m_guestAllowKbMouse = event.value(u"allowGuestKbMouse"_s).toBool(false);
+        m_guestCanControl = event.value(u"canControl"_s).toBool(false);
+        m_guestHasVideo = event.value(u"hasVideo"_s).toBool(false);
+        m_guestTransportPath = event.value(u"transportPath"_s).toString(u"wss"_s);
+        if (m_guestCanControl) {
+            m_guestPendingRequest = false;
+        }
+        if (event.value(u"rttMs"_s).isDouble()) {
+            m_guestRttMs = event.value(u"rttMs"_s).toInt(-1);
+            emit guestRttChanged();
+        } else if (!m_guestHostConnected && m_guestRttMs != -1) {
+            m_guestRttMs = -1;
+            emit guestRttChanged();
+        }
+        emit guestStateChanged();
+    } else if (kind == u"rtt"_s) {
+        m_guestRttMs = event.value(u"rttMs"_s).toInt(-1);
+        emit guestRttChanged();
+    } else if (kind == u"media-ready"_s) {
+        if (!m_guestHasVideo) {
+            m_guestHasVideo = true;
+            emit guestStateChanged();
+        }
+    } else if (kind == u"banner"_s) {
+        showBanner(
+            event.value(u"message"_s).toString(),
+            event.value(u"accent"_s).toString(u"#10B981"_s));
+    } else if (kind == u"request-response"_s) {
+        m_guestPendingRequest = false;
+        emit guestStateChanged();
+        if (event.value(u"accepted"_s).toBool(false)) {
+            showBanner(u"Te pasaron el mando"_s, u"#10B981"_s);
+        } else {
+            showBanner(u"El anfitrión conserva el mando por ahora"_s, u"#F59E0B"_s);
+        }
+    } else if (kind == u"laser-ping"_s) {
+        emit laserPingReceived(
+            event.value(u"x"_s).toDouble(0.5),
+            event.value(u"y"_s).toDouble(0.5),
+            event.value(u"color"_s).toString(u"#FF3B5C"_s),
+            event.value(u"label"_s).toString(),
+            event.value(u"sender"_s).toString(u"host"_s));
+    } else if (kind == u"error"_s) {
+        m_guestConnecting = false;
+        m_guestActive = false;
+        m_guestHostConnected = false;
+        m_guestHasVideo = false;
+        m_guestCanControl = false;
+        setError(event.value(u"message"_s).toString());
+        emit guestStateChanged();
+    } else if (kind == u"stopped"_s) {
+        m_guestConnecting = false;
+        m_guestActive = false;
+        m_guestHostConnected = false;
+        m_guestHasVideo = false;
+        m_guestCanControl = false;
+        m_guestPendingRequest = false;
+        m_guestRttMs = -1;
+        setLaserMode(false);
+        emit guestStateChanged();
+        emit guestRttChanged();
     }
 }
 
 void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
 {
-    if (event.value(u"type"_s).toString() != u"valkyr-duo-event"_s)
+    const auto type = event.value(u"type"_s).toString();
+    if (type == u"valkyr-duo-guest-event"_s) {
+        handleGuestEvent(event);
+        return;
+    }
+    if (type != u"valkyr-duo-event"_s)
         return;
 
     const auto kind = event.value(u"event"_s).toString();
@@ -333,7 +589,7 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         emit stateChanged();
 
         if (!prevConnected && m_guestConnected) {
-            showBanner(u"💜 %1 se unió a Valkyr Duo"_s.arg(
+            showBanner(u"%1 se unió a Valkyr Duo"_s.arg(
                 m_guestName.isEmpty() ? u"Invitado"_s : m_guestName), u"#8B5CF6"_s);
         } else if (prevConnected && !m_guestConnected && m_active) {
             showBanner(u"Invitado desconectado · Control asegurado"_s, u"#F59E0B"_s);
@@ -341,10 +597,10 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
             if (m_turn == u"guest"_s) {
                 const auto label = m_guestChar.isEmpty()
                     ? (m_guestName.isEmpty() ? u"Invitado"_s : m_guestName) : m_guestChar;
-                showBanner(u"🔄 Mando cedido a %1"_s.arg(label), u"#38BDF8"_s);
+                showBanner(u"Mando cedido a %1"_s.arg(label), u"#38BDF8"_s);
             } else {
                 const auto label = m_hostChar.isEmpty() ? m_hostName : m_hostChar;
-                showBanner(u"🎮 Tu turno · %1"_s.arg(label), u"#10B981"_s);
+                showBanner(u"Tu turno · %1"_s.arg(label), u"#10B981"_s);
             }
         }
     } else if (kind == u"rtt"_s) {
@@ -352,7 +608,7 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         emit rttChanged();
     } else if (kind == u"control-request"_s) {
         const auto name = event.value(u"guestName"_s).toString(u"Invitado"_s);
-        m_pendingRequestMessage = u"✋ %1 pide el mando"_s.arg(name);
+        m_pendingRequestMessage = u"%1 pide el mando"_s.arg(name);
         m_requestTimer.start();
         emit pendingRequestChanged();
     } else if (kind == u"panic-handoff"_s) {
@@ -362,7 +618,7 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         emit pendingRequestChanged();
         emit stateChanged();
         const auto name = event.value(u"guestName"_s).toString(u"Invitado"_s);
-        showBanner(u"🆘 ¡Sálvame! %1 te devolvió el mando al instante"_s.arg(name), u"#FF3B5C"_s);
+        showBanner(u"¡Sálvame! %1 te devolvió el mando al instante"_s.arg(name), u"#FF3B5C"_s);
     } else if (kind == u"laser-ping"_s) {
         emit laserPingReceived(
             event.value(u"x"_s).toDouble(0.5),

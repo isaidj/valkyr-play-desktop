@@ -1002,7 +1002,7 @@ void StreamVideoItem::syncCaptureState()
         if (m_relativeMouse) desired = desired && m_macPointer->locked();
     }
     bool rawInput = false;
-    if (s_nativeRuntime && s_nativeRuntime->running()) {
+    if (s_nativeRuntime && s_nativeRuntime->running() && (desired || m_captureActive)) {
         s_nativeRuntime->setCaptureActive(
             desired, m_relativeMouse,
             window() && !WaylandPointerCapture::isWayland()

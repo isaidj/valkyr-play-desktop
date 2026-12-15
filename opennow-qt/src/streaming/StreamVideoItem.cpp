@@ -169,7 +169,7 @@ StreamVideoItem::~StreamVideoItem()
     disconnect(m_frameBeginConnection);
     disconnect(m_afterRenderingConnection);
     releaseInput();
-    if (s_nativeRuntime && s_nativeRuntime->running()) {
+    if (m_captureActive && s_nativeRuntime && s_nativeRuntime->running()) {
         bool rawInput = false;
         s_nativeRuntime->setCaptureActive(false, false, 0, &rawInput);
     }

@@ -484,6 +484,18 @@ FocusScope {
                             enabled: ShellStore.ready && ShellStore.selectedProvider !== null
                             onClicked: { root.qrRequested = true; ShellStore.startDeviceLogin(root.selectedProvider.idpId || "", root.staySignedIn) }
                         }
+                        AuthButton {
+                            objectName: "signInValkyrDuoButton"
+                            visible: typeof ValkyrDuo !== "undefined" && ValkyrDuo !== null
+                            width: parent.width
+                            glyph: "desktop-coop.svg"
+                            glyphSize: DesktopTokens.px(15)
+                            text: qsTr("Unirse a Valkyr Duo (sin cuenta)")
+                            onClicked: {
+                                if (typeof ValkyrDuo !== "undefined" && ValkyrDuo)
+                                    ValkyrDuo.openGuestLobby()
+                            }
+                        }
                         Rectangle {
                             objectName: "signInBugReportNotice"
                             width: parent.width

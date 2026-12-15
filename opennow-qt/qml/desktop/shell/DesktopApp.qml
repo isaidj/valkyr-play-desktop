@@ -253,6 +253,12 @@ FocusScope {
         onStopRequested: ShellStore.requestStreamExitConfirmation()
     }
 
+    DesktopValkyrDuoGuestScreen {
+        id: valkyrDuoGuestScreen
+        anchors.fill: parent
+        z: 200
+    }
+
     DesktopGameModal {
         id: gameModal
         anchors.fill: parent

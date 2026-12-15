@@ -391,14 +391,20 @@ ApplicationWindow {
     }
 
     function syncInputOwnership() {
-        const shellOwnsInput = !window.active || AppController.route !== "stream"
+        const duoGuestPlaying = typeof ValkyrDuo !== "undefined" && ValkyrDuo && ValkyrDuo.guestActive
+        const shellOwnsInput = !duoGuestPlaying && (!window.active || AppController.route !== "stream"
             || (!window.desktopSurfaceActive && !window.consoleStreamReady)
             || (window.desktopSurfaceActive && !ShellStore.authRestorePending && !ShellStore.signedIn)
-            || ShellStore.streamOverlayBlocksGameplayInput(AppController.overlay)
+            || ShellStore.streamOverlayBlocksGameplayInput(AppController.overlay))
         ControllerInput.inputSuspended = !window.active
             || (shellOwnsInput && ShellStore.settings.controllerMode === false)
         ControllerInput.shellCaptureEnabled = shellOwnsInput
             && ShellStore.settings.controllerMode !== false
+    }
+    Connections {
+        target: typeof ValkyrDuo !== "undefined" ? ValkyrDuo : null
+        ignoreUnknownSignals: true
+        function onGuestStateChanged() { window.syncInputOwnership() }
     }
 
     Binding {

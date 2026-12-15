@@ -44,6 +44,7 @@ mod signaling_io;
 mod startup;
 mod telemetry;
 pub mod valkyr_duo;
+pub mod valkyr_duo_guest;
 mod webrtc;
 
 use microphone::MicrophoneController;
@@ -477,6 +478,10 @@ impl Engine {
     pub fn with_presentation_timing(mut self, presentation: Arc<PresentationTimingState>) -> Self {
         self.presentation = presentation;
         self
+    }
+
+    pub fn media_runtime(&self) -> Option<MediaRuntime> {
+        self.media_runtime.clone()
     }
 
     pub fn handle(&mut self, command: Command) -> (Vec<Value>, bool) {

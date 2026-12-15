@@ -147,17 +147,16 @@ Item {
                 text: {
                     if (!root.duo) return ""
                     if (!root.duo.guestConnected)
-                        return qsTr("Valkyr Duo · Sala %1").arg(root.duo.roomCode)
+                        return qsTr("Valkyr Duo · %1").arg(root.duo.roomCode)
                     if (root.duo.mode === "copilot")
-                        return qsTr("🤝 Copiloto · %1").arg(root.duo.guestName || qsTr("Invitado"))
+                        return qsTr("Copiloto · %1").arg(root.duo.guestName || qsTr("Invitado"))
                     if (root.duo.mode === "player2")
-                        return qsTr("🎮 Jugador 2 · %1").arg(root.duo.guestName || qsTr("Invitado"))
+                        return qsTr("Jugador 2 · %1").arg(root.duo.guestName || qsTr("Invitado"))
                     if (root.duo.turn === "guest") {
                         const who = root.duo.guestChar || root.duo.guestName || qsTr("Invitado")
-                        return qsTr("🔄 Turno de %1").arg(who)
+                        return qsTr("Turno: %1").arg(who)
                     }
-                    const me = root.duo.hostChar || qsTr("Tu turno")
-                    return qsTr("🎮 %1").arg(me)
+                    return root.duo.hostChar || qsTr("Tu turno")
                 }
                 color: "#F5F7FF"
                 font.family: DesktopTokens.bodyFont
@@ -198,7 +197,7 @@ Item {
             }
 
             Rectangle {
-                width: laserTxt.implicitWidth + 12
+                width: laserTxt.implicitWidth + 14
                 height: 24
                 radius: 12
                 anchors.verticalCenter: parent.verticalCenter
@@ -207,9 +206,10 @@ Item {
                 Text {
                     id: laserTxt
                     anchors.centerIn: parent
-                    text: "👆"
+                    text: qsTr("Láser")
                     color: "#FFFFFF"
                     font.pixelSize: 11
+                    font.weight: Font.Bold
                 }
                 MouseArea {
                     anchors.fill: parent

@@ -1331,6 +1331,48 @@ void NativeStreamRuntime::drainCallbacks(const std::shared_ptr<CallbackState> &s
             }
             continue;
         }
+        if (message.event && kind == u"valkyr-duo-guest-event"_s) {
+            const auto object = document.object();
+            const auto ev = object.value(u"event"_s).toString();
+            if (ev == u"media-ready"_s) {
+                d->presentationAllowed.store(true, std::memory_order_release);
+                if (!d->inputAllowed.exchange(true, std::memory_order_acq_rel)) {
+                    emit inputAllowedChanged();
+                    if (!current()) return;
+                }
+                setStreaming(true);
+                if (!current()) return;
+                emit frameAvailable();
+                if (!current()) return;
+            } else if (ev == u"status"_s) {
+                const bool guestActive = object.value(u"active"_s).toBool(false);
+                const bool controllerOnly = object.value(u"controllerOnly"_s).toBool(false);
+                const bool canControl = object.value(u"canControl"_s).toBool(false);
+                if (guestActive) {
+                    if (!controllerOnly) {
+                        d->presentationAllowed.store(true, std::memory_order_release);
+                    }
+                    if (!d->inputAllowed.exchange(true, std::memory_order_acq_rel)) {
+                        emit inputAllowedChanged();
+                        if (!current()) return;
+                    }
+                    setStreaming(true);
+                    if (!current()) return;
+                    if (controllerOnly) {
+                        bool rawInput = false;
+                        setCaptureActive(canControl, false, 0, &rawInput);
+                    }
+                }
+            } else if ((ev == u"stopped"_s || ev == u"error"_s) && !d->streamSessionActive) {
+                setStreaming(false);
+                if (!current()) return;
+                resetInputCapture();
+                invalidatePresentation();
+                if (!current()) return;
+            }
+            emit eventReceived(object);
+            continue;
+        }
         if (message.event && (kind == u"error"_s
                 || (kind == u"status"_s && (status == u"stopped"_s || status == u"error"_s)))) {
             const auto startId = document.object().value(u"startId"_s).toString();

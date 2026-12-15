@@ -69,7 +69,7 @@ FocusScope {
                 id: heading
                 objectName: "desktopHeaderHeading"
                 x: DesktopTokens.px(24); anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(0, (updateChip.visible ? updateChip.x : search.visible ? search.x
+                width: Math.max(0, (updateChip.visible ? updateChip.x : duoHeaderButton.visible ? duoHeaderButton.x : search.visible ? search.x
                     : activeSessionButton.visible ? activeSessionButton.x : parent.width - DesktopTokens.px(14)) - x - DesktopTokens.px(10))
                 height: headerTitle.implicitHeight
                 Text {
@@ -93,8 +93,8 @@ FocusScope {
             DesktopUpdateChip {
                 id: updateChip
                 z: 1
-                anchors.right: search.visible ? search.left : activeSessionButton.visible ? activeSessionButton.left : parent.right
-                anchors.rightMargin: DesktopTokens.px(search.visible || activeSessionButton.visible ? 10 : 24)
+                anchors.right: duoHeaderButton.left
+                anchors.rightMargin: DesktopTokens.px(10)
                 anchors.verticalCenter: parent.verticalCenter
                 visible: attention !== "" && header.width >= DesktopTokens.px(660)
                 panelOpen: updatePanel.opened
@@ -105,6 +105,40 @@ FocusScope {
                     x: updateChip.width - width
                     y: updateChip.height + DesktopTokens.px(8)
                     onSettingsRequested: root.routeRequested("settings-updates")
+                }
+            }
+            Rectangle {
+                id: duoHeaderButton
+                objectName: "desktopHeaderValkyrDuo"
+                z: 1
+                width: DesktopTokens.controlHeight
+                height: DesktopTokens.controlHeight
+                radius: DesktopTokens.px(10)
+                anchors.right: search.visible ? search.left : activeSessionButton.visible ? activeSessionButton.left : parent.right
+                anchors.rightMargin: DesktopTokens.px(search.visible || activeSessionButton.visible ? 10 : 24)
+                anchors.verticalCenter: parent.verticalCenter
+                color: duoHeaderHover.hovered ? "#24FFFFFF" : (Theme.lightMode ? DesktopTokens.raised : "#59000000")
+                border.width: 1
+                border.color: DesktopTokens.seam
+                Accessible.role: Accessible.Button
+                Accessible.name: "Valkyr Duo"
+                ToolTip.visible: duoHeaderHover.hovered
+                ToolTip.text: "Valkyr Duo"
+                ToolTip.delay: 450
+
+                DesktopGlyph {
+                    anchors.centerIn: parent
+                    width: DesktopTokens.px(16)
+                    height: DesktopTokens.px(16)
+                    icon: "desktop-coop.svg"
+                }
+                HoverHandler { id: duoHeaderHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler {
+                    onTapped: {
+                        if (typeof ValkyrDuo !== "undefined" && ValkyrDuo) {
+                            ValkyrDuo.openGuestLobby()
+                        }
+                    }
                 }
             }
             TextField {
