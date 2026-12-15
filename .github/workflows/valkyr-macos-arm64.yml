@@ -13,7 +13,7 @@ permissions:
 jobs:
   build-macos-arm64:
     name: Build Valkyr Play DMG (arm64)
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 90
     env:
       CARGO_TERM_COLOR: always
@@ -21,7 +21,7 @@ jobs:
       OPENNOW_BUILD_VERSION: "1.0.9"
       MACOSX_DEPLOYMENT_TARGET: "13.0"
       OPENNOW_MACOS_ARCH: arm64
-      OPENNOW_MACOS_HOST_ARCH: arm64
+      OPENNOW_MACOS_HOST_ARCH: x86_64
       OPENNOW_PACKAGE_ARCH: arm64
 
     steps:
@@ -34,8 +34,12 @@ jobs:
       - name: Add arm64 Rust target
         run: rustup target add aarch64-apple-darwin
 
-      - name: Prepare macOS build target
-        run: bash .github/scripts/prepare-macos-target.sh
+      - name: Prepare macOS cross-build environment (x86_64 host -> arm64 target)
+        run: |
+          SDK_PATH=$(xcrun --sdk macosx --show-sdk-path)
+          echo "SDKROOT=$SDK_PATH" >> "$GITHUB_ENV"
+          echo "Host: $(uname -m), Target: $OPENNOW_MACOS_ARCH, SDK: $SDK_PATH"
+          rustc -vV
 
       - name: Install Qt 6.8.3
         uses: jurplel/install-qt-action@v4
@@ -46,7 +50,7 @@ jobs:
           arch: clang_64
           modules: qtmultimedia qtshadertools
           cache: true
-          cache-key-prefix: valkyr-qt-macos-arm64
+          cache-key-prefix: valkyr-qt-macos-intel-arm64
 
       - name: Strip deprecated AGL framework on macOS 26+ SDK
         run: |
@@ -72,7 +76,7 @@ jobs:
       - name: Cache Rust dependencies and build artifacts
         uses: ./.github/actions/rust-build-cache
         with:
-          shared-key: valkyr-macos-arm64
+          shared-key: valkyr-macos-intel-arm64
           save-if: "true"
           workspaces: |
             native/opennow-core -> target
@@ -112,6 +116,18 @@ jobs:
           print(f"Stripped -framework AGL from {patched} link.txt files")
           PY
           cmake --build build/opennow-qt-release --parallel 4
+
+      - name: Verify Apple Silicon arm64 slices
+        run: |
+          APP_BUNDLE=$(find build/opennow-qt-release -maxdepth 2 -name '*.app' -print -quit)
+          test -n "$APP_BUNDLE"
+          echo "Verifying arm64 binaries inside $APP_BUNDLE"
+          for bin in "$APP_BUNDLE"/Contents/MacOS/* "$APP_BUNDLE"/Contents/Helpers/*; do
+            if [ -f "$bin" ]; then
+              file "$bin"
+              lipo "$bin" -verify_arch arm64
+            fi
+          done
 
       - name: Package Valkyr Play DMG
         run: |
