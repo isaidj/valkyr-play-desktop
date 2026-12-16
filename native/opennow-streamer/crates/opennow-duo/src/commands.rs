@@ -159,6 +159,10 @@ pub fn handle_host_command(duo: &mut ValkyrDuoHostManager, raw: &Value) -> Value
                 json!({ "ok": ok, "accepted": accepted }),
             )
         }
+        "dice" => {
+            let ok = duo.send_command(DuoHostCommand::Dice(raw.clone()));
+            duo_reply(id, "valkyr-duo-updated", json!({ "ok": ok }))
+        }
         "laser-ping" => {
             let x = raw.get("x").and_then(Value::as_f64).unwrap_or(0.5);
             let y = raw.get("y").and_then(Value::as_f64).unwrap_or(0.5);
@@ -244,6 +248,10 @@ pub fn handle_guest_command(
                 .unwrap_or("salvame")
                 .to_owned();
             let ok = duo_guest.send_command(DuoGuestCommand::PanicHandoff { reason });
+            duo_reply(id, "valkyr-duo-guest-updated", json!({ "ok": ok }))
+        }
+        "dice" => {
+            let ok = duo_guest.send_command(DuoGuestCommand::Dice(raw.clone()));
             duo_reply(id, "valkyr-duo-guest-updated", json!({ "ok": ok }))
         }
         "laser-ping" => {

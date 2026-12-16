@@ -264,6 +264,8 @@ pub enum DuoGuestCommand {
     PanicHandoff {
         reason: String,
     },
+    /// Dice command from the guest UI (`op` = request | throw | close), see [`crate::dice`].
+    Dice(serde_json::Value),
     SendLaserPing {
         x: f64,
         y: f64,
@@ -748,6 +750,11 @@ fn run_duo_guest_loop(
                             "reason": reason,
                         }),
                     );
+                }
+                Ok(DuoGuestCommand::Dice(raw)) => {
+                    if let Some(msg) = crate::dice::guest_command_message(&raw) {
+                        send_guest_control(&mut ws, &mut rtc_guest, &msg);
+                    }
                 }
                 Ok(DuoGuestCommand::SendLaserPing { x, y, color, label }) => {
                     send_guest_control(
@@ -1321,6 +1328,11 @@ fn handle_host_message(
                 rtc.add_remote_candidate(cand);
             } else {
                 pending_ice.push(cand.to_owned());
+            }
+        }
+        crate::dice::DICE_MESSAGE_TYPE => {
+            if let Some(ev) = crate::dice::guest_ui_event(msg) {
+                emit_event(ev);
             }
         }
         "request_response" => {

@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::dice::{DICE_MESSAGE_TYPE, DiceEffects, DiceTable};
 use crate::latency::{CONGESTION_MESSAGE_TYPE, CongestionDrain};
 use crate::{
     DuoGamepadState, DuoInputArbiter, DuoMediaSubscription, DuoMode, DuoTurn, tap as duo_tap,
@@ -133,6 +134,8 @@ pub enum DuoHostCommand {
     RespondControlRequest {
         accepted: bool,
     },
+    /// Dice round command from the host UI (`op` = open | throw | close), see [`crate::dice`].
+    Dice(Value),
     SendLaserPing {
         x: f64,
         y: f64,
@@ -555,11 +558,32 @@ fn run_duo_host_loop(
     let mut keyframe_gate = KeyframeGate::new();
     let mut congestion = CongestionDrain::new();
     let mut last_gamepad_seq: Option<u64> = None;
+    let mut dice = DiceTable::new();
+    // A dice result hands the turn through the same path as a UI "set-turn".
+    let mut pending_turn: Option<DuoTurn> = None;
 
     'main: loop {
         // 1. Handle local Qt/Host commands
         loop {
-            match commands.try_recv() {
+            let next = match pending_turn.take() {
+                Some(t) => Ok(DuoHostCommand::SetTurn(t)),
+                None => commands.try_recv(),
+            };
+            match next {
+                Ok(DuoHostCommand::Dice(raw)) => {
+                    let fx = if guest_connected {
+                        dice.on_host_command(&raw, mode)
+                    } else {
+                        dice.reset()
+                    };
+                    apply_dice_effects(
+                        fx,
+                        signaling,
+                        &mut rtc_host,
+                        &emit_event,
+                        &mut pending_turn,
+                    );
+                }
                 Ok(DuoHostCommand::Stop) => break 'main,
                 Ok(DuoHostCommand::SetMode(new_mode)) => {
                     mode = new_mode;
@@ -789,6 +813,13 @@ fn run_duo_host_loop(
             if is_lan {
                 if guest_connected {
                     guest_connected = false;
+                    apply_dice_effects(
+                        dice.reset(),
+                        signaling,
+                        &mut rtc_host,
+                        &emit_event,
+                        &mut pending_turn,
+                    );
                     turn = DuoTurn::Host;
                     rtc_host = None;
                     for rel in arbiter.set_guest_connected(false) {
@@ -966,6 +997,13 @@ fn run_duo_host_loop(
                 }
                 "peer_left" => {
                     guest_connected = false;
+                    apply_dice_effects(
+                        dice.reset(),
+                        signaling,
+                        &mut rtc_host,
+                        &emit_event,
+                        &mut pending_turn,
+                    );
                     turn = DuoTurn::Host;
                     rtc_host = None;
                     for rel in arbiter.set_guest_connected(false) {
@@ -1009,6 +1047,16 @@ fn run_duo_host_loop(
                 }
                 CONGESTION_MESSAGE_TYPE => {
                     apply_congestion_report(&msg, &mut congestion, &emit_event);
+                }
+                DICE_MESSAGE_TYPE => {
+                    let fx = dice.on_guest_message(&msg, mode);
+                    apply_dice_effects(
+                        fx,
+                        signaling,
+                        &mut rtc_host,
+                        &emit_event,
+                        &mut pending_turn,
+                    );
                 }
                 _ => {
                     handle_guest_control_message(
@@ -1127,6 +1175,17 @@ fn run_duo_host_loop(
                         apply_congestion_report(&msg, &mut congestion, &emit_event);
                         continue;
                     }
+                    if msg.get("type").and_then(Value::as_str) == Some(DICE_MESSAGE_TYPE) {
+                        let fx = dice.on_guest_message(&msg, mode);
+                        apply_dice_effects(
+                            fx,
+                            signaling,
+                            &mut rtc_host,
+                            &emit_event,
+                            &mut pending_turn,
+                        );
+                        continue;
+                    }
                     if msg.get("type").and_then(Value::as_str) == Some("gamepad")
                         && !accept_gamepad_seq(
                             &mut last_gamepad_seq,
@@ -1220,6 +1279,24 @@ fn start_webrtc_offer(
         Err(_) => {
             *rtc_slot = None;
         }
+    }
+}
+
+fn apply_dice_effects(
+    fx: DiceEffects,
+    signaling: &mut SignalingSocket,
+    rtc_host: &mut Option<ValkyrDuoRtcHost>,
+    emit_event: &DuoEventCallback,
+    pending_turn: &mut Option<DuoTurn>,
+) {
+    for msg in &fx.to_guest {
+        send_duo_control(signaling, rtc_host, msg);
+    }
+    for ev in fx.to_host_ui {
+        emit_event(ev);
+    }
+    if fx.turn.is_some() {
+        *pending_turn = fx.turn;
     }
 }
 

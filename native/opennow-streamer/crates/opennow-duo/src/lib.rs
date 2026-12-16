@@ -6,6 +6,7 @@
 
 pub mod arbiter;
 pub mod commands;
+pub mod dice;
 pub mod guest;
 pub mod host;
 pub mod input_packet;
