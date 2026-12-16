@@ -53,6 +53,27 @@ use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
 
 const STUN_MAGIC_COOKIE: u32 = 0x2112_A442;
 
+/// The forwarded GFN stream arrives in bursts: a keyframe at 100 Mbps is several hundred KB that
+/// lands in a few milliseconds. With the OS default buffers (about 200 KB on Android, 768 KB on
+/// macOS) a burst that comes while the Duo loop is busy or sleeping overflows and the packets are
+/// dropped, which costs a keyframe resync. NVST uses 8 MB for the same reason. The OS may cap the
+/// size (macOS `kern.ipc.maxsockbuf`), so smaller sizes are tried after a refusal.
+const DUO_UDP_BUFFER_SIZES: [usize; 4] = [8 << 20, 4 << 20, 2 << 20, 1 << 20];
+
+fn enlarge_udp_buffers(socket: &UdpSocket) {
+    let sock = socket2::SockRef::from(socket);
+    for size in DUO_UDP_BUFFER_SIZES {
+        if sock.set_recv_buffer_size(size).is_ok() {
+            break;
+        }
+    }
+    for size in DUO_UDP_BUFFER_SIZES {
+        if sock.set_send_buffer_size(size).is_ok() {
+            break;
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DuoMediaCodec {
     H264,
@@ -183,6 +204,7 @@ impl ValkyrDuoRtcHost {
         let lan_ip = discover_lan_ipv4();
         let socket = UdpSocket::bind("0.0.0.0:0")
             .map_err(|e| format!("failed to bind Valkyr Duo UDP socket: {e}"))?;
+        enlarge_udp_buffers(&socket);
         let bound_port = socket
             .local_addr()
             .map_err(|e| format!("failed to query UDP socket address: {e}"))?
@@ -541,6 +563,7 @@ impl ValkyrDuoRtcGuest {
         let lan_ip = discover_lan_ipv4();
         let socket = UdpSocket::bind("0.0.0.0:0")
             .map_err(|e| format!("failed to bind Valkyr Duo Guest UDP socket: {e}"))?;
+        enlarge_udp_buffers(&socket);
         let bound_port = socket
             .local_addr()
             .map_err(|e| format!("failed to query Guest UDP socket address: {e}"))?
@@ -932,5 +955,14 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(guest_got_video, "Host H.264 keyframe must reach Guest over WebRTC");
+    }
+
+    #[test]
+    fn duo_sockets_get_buffers_larger_than_os_default() {
+        let socket = UdpSocket::bind("0.0.0.0:0").expect("bind");
+        enlarge_udp_buffers(&socket);
+        let sock = socket2::SockRef::from(&socket);
+        assert!(sock.recv_buffer_size().unwrap() >= 1 << 20, "receive buffer must hold a keyframe burst");
+        assert!(sock.send_buffer_size().unwrap() >= 1 << 20);
     }
 }
