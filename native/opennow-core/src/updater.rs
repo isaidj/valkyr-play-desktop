@@ -238,7 +238,7 @@ impl UpdaterService {
         // A development build can be ahead of every published release.
         update_highlights(&mut state, select_latest_release(&releases, channel));
         if let Some(release) = release {
-            let version = release.tag_name.trim_start_matches('v').to_owned();
+            let version = release_version(&release.tag_name);
             let compatible = compatible_asset(&release.assets).cloned();
             let manifest_url = compatible
                 .as_ref()
@@ -827,7 +827,7 @@ fn manifest_asset<'a>(release: &'a Release, asset: &Asset) -> Option<&'a Asset> 
 
 fn update_highlights(state: &mut State, release: Option<&Release>) {
     state.notes_version =
-        release.map(|release| release.tag_name.trim_start_matches('v').to_owned());
+        release.map(|release| release_version(&release.tag_name));
     state.release_url = Some(
         release
             .filter(|release| trusted_release_url(&release.html_url))
@@ -1009,6 +1009,15 @@ fn trusted_asset_url(asset: &Asset) -> bool {
 /// stable channel would discard every Valkyr Play release.
 const RELEASE_TAG_SUFFIX: &str = "-valkyr-play";
 
+/// The version a release carries in its signed manifest and in the built app: the tag without
+/// `v` and without the fork label. The staged-package and startup checks compare it as a string
+/// with the manifest's `version=1.0.20`, so keeping `-valkyr-play` here made every in-app update
+/// fail with "The staged update package changed after verification".
+fn release_version(tag: &str) -> String {
+    let value = tag.strip_prefix('v').unwrap_or(tag);
+    value.strip_suffix(RELEASE_TAG_SUFFIX).unwrap_or(value).to_owned()
+}
+
 fn parse_version(value: &str) -> Option<Version> {
     let value = value.strip_prefix('v').unwrap_or(value);
     let value = value.strip_suffix(RELEASE_TAG_SUFFIX).unwrap_or(value);
@@ -1052,6 +1061,8 @@ mod tests {
     #[test]
     fn valkyr_release_tags_are_stable_versions() {
         let current = parse_version("1.0.10").unwrap();
+        assert_eq!(release_version("v1.0.20-valkyr-play"), "1.0.20", "must match the signed manifest");
+        assert_eq!(release_version("v1.0.21"), "1.0.21");
         let tagged = parse_version("v1.0.11-valkyr-play").unwrap();
         assert!(tagged.pre.is_empty());
         assert!(tagged.cmp_precedence(&current).is_gt());
