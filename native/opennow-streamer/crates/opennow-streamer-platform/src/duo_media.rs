@@ -5,6 +5,7 @@ use std::thread;
 
 use opennow_duo::media::{
     GuestInputSource, GuestMediaFeedback, GuestMediaRuntime, GuestMediaSession, GuestVideoCodec,
+    GuestVideoFormat,
 };
 use opennow_media_types::{CapturedInput, EncodedFrame};
 
@@ -17,18 +18,26 @@ impl GuestMediaRuntime for MediaRuntime {
     fn start(
         &self,
         codec: GuestVideoCodec,
+        format: GuestVideoFormat,
         feedback: Sender<GuestMediaFeedback>,
     ) -> Result<Box<dyn GuestMediaSession>, String> {
         let (fb_tx, fb_rx) = channel();
-        // Same stream shape the guest always asked the desktop runtime for.
+        // The host's stream decides bit depth, chroma and HDR (read from its SPS); a host on a
+        // 10-bit or HDR session no longer decodes as 8-bit SDR here.
+        let color_quality = match (format.bit_depth >= 10, format.yuv444) {
+            (true, true) => MediaColorQuality::TenBit444,
+            (true, false) => MediaColorQuality::TenBit420,
+            (false, true) => MediaColorQuality::EightBit444,
+            (false, false) => MediaColorQuality::EightBit420,
+        };
         let cfg = MediaStreamConfig {
             codec: match codec {
                 GuestVideoCodec::H264 => MediaVideoCodec::H264,
                 GuestVideoCodec::H265 => MediaVideoCodec::H265,
                 GuestVideoCodec::Av1 => MediaVideoCodec::Av1,
             },
-            color_quality: MediaColorQuality::EightBit420,
-            hdr: false,
+            color_quality,
+            hdr: format.hdr_pq,
             width: 1920,
             height: 1080,
             fps: 60,
@@ -43,8 +52,12 @@ impl GuestMediaRuntime for MediaRuntime {
             .spawn(move || {
                 while let Ok(fb) = fb_rx.recv() {
                     let mapped = match fb {
-                        MediaFeedback::RequestKeyframe { .. } => GuestMediaFeedback::RequestKeyframe,
-                        MediaFeedback::PlaybackStarted { .. } => GuestMediaFeedback::PlaybackStarted,
+                        MediaFeedback::RequestKeyframe { .. } => {
+                            GuestMediaFeedback::RequestKeyframe
+                        }
+                        MediaFeedback::PlaybackStarted { .. } => {
+                            GuestMediaFeedback::PlaybackStarted
+                        }
                         _ => continue,
                     };
                     if feedback.send(mapped).is_err() {

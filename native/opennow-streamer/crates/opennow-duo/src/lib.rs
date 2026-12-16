@@ -12,6 +12,7 @@ pub mod input_packet;
 pub mod latency;
 pub mod media;
 pub mod tap;
+pub mod video_format;
 
 pub use arbiter::{
     DUO_GUEST_WATCHDOG_TIMEOUT, DuoGamepadState, DuoInputArbiter, DuoMode, DuoTurn,

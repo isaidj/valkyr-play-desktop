@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::DuoGamepadState;
 pub use crate::media::{
     GuestInputSource, GuestMediaFeedback, GuestMediaRuntime, GuestMediaSession, GuestVideoCodec,
+    GuestVideoFormat,
 };
 use opennow_media_types::{CapturedInput, EncodedFrame, MediaCodec};
 use opennow_streamer_transport::valkyr_duo_rtc::{
@@ -706,6 +707,8 @@ fn run_duo_guest_loop(
     let mut pending_ice: Vec<String> = Vec::new();
     let mut media_session: Option<Box<dyn GuestMediaSession>> = None;
     let mut media_codec_active: Option<GuestVideoCodec> = None;
+    let mut media_format_active: Option<GuestVideoFormat> = None;
+    let mut stream_format = GuestVideoFormat::default();
     let mut media_fb_rx: Option<Receiver<GuestMediaFeedback>> = None;
 
     let mut last_ping_at = Instant::now();
@@ -837,22 +840,45 @@ fn run_duo_guest_loop(
                                     DuoMediaCodec::Av1 => GuestVideoCodec::Av1,
                                     DuoMediaCodec::Opus => unreachable!(),
                                 };
-                                if media_codec_active != Some(target_video_codec) {
+                                // Keyframes carry the parameter sets: they say the stream's
+                                // real bit depth, chroma and HDR.
+                                if frame.keyframe
+                                    && let Some(format) =
+                                        crate::video_format::probe(target_video_codec, &frame.data)
+                                {
+                                    stream_format = format;
+                                }
+                                let format_changed = media_format_active.is_some()
+                                    && media_format_active != Some(stream_format)
+                                    && frame.keyframe;
+                                if media_codec_active != Some(target_video_codec) || format_changed
+                                {
                                     if let Some(old) = media_session.take() {
                                         old.stop();
                                     }
+                                    media_codec_active = None;
+                                    media_format_active = None;
                                     media_fb_rx = None;
                                     if let Some(runtime) = media_runtime.as_ref() {
                                         let (fb_tx, fb_rx) = channel();
-                                        match runtime.start(target_video_codec, fb_tx) {
+                                        match runtime.start(
+                                            target_video_codec,
+                                            stream_format,
+                                            fb_tx,
+                                        ) {
                                             Ok(session) => {
                                                 media_session = Some(session);
                                                 media_codec_active = Some(target_video_codec);
+                                                media_format_active = Some(stream_format);
                                                 media_fb_rx = Some(fb_rx);
                                                 emit_event(json!({
                                                     "type": "valkyr-duo-guest-event",
                                                     "event": "media-ready",
                                                     "codec": target_video_codec.label(),
+                                                    "bitDepth": stream_format.bit_depth,
+                                                    "hdr": stream_format.hdr_pq,
+                                                    "fullRange": stream_format.full_range,
+                                                    "yuv444": stream_format.yuv444,
                                                 }));
                                             }
                                             Err(err) => {
