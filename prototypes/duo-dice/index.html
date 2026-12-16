@@ -80,6 +80,12 @@ label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);
 .float.show{opacity:1;animation:rise .6s cubic-bezier(.2,1.6,.4,1)}
 @keyframes rise{0%{margin-top:20px;font-size:20px}100%{margin-top:0;font-size:44px}}
 #float-host{color:var(--host)}#float-guest{color:var(--guest)}
+#close{position:absolute;top:18px;right:16px;height:40px;padding:0 18px;border:1px solid #2a3352;border-radius:20px;background:rgba(11,14,23,.7);color:var(--ink);font:700 14px Inter,system-ui,sans-serif;cursor:pointer;z-index:6}
+@media(max-width:640px){[data-duo] header{padding:0 104px 0 16px;text-align:left}}
+#close:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+[data-duo],[data-duo] body,[data-duo] #app{background:transparent!important}
+[data-duo] .backdrop{display:none}
+[data-duo] #app::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(5,7,13,.35),rgba(5,7,13,.7));pointer-events:none}
 #fallback{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--muted)}
 @media(max-width:640px){.card{top:76px;padding:6px 10px 6px 6px}.avatar{width:40px;height:40px;font-size:18px}.card .name{display:none}.throw{height:52px;padding:0 16px;font-size:14px}#status{bottom:96px}}
 @media(prefers-reduced-motion:reduce){.pop,.float.show{animation:none}}
@@ -94,6 +100,7 @@ label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);
   <canvas id="fx2d" aria-hidden="true"></canvas>
   <div id="paper" aria-hidden="true"></div>
   <p id="fallback" hidden>Este navegador no tiene WebGL, que el prototipo necesita para dibujar la mesa 3D.</p>
+  <button id="close" type="button" hidden>Cerrar</button>
   <header>
     <h1>¿A quién le toca?</h1>
     <p>Valkyr Duo · modo dados</p>

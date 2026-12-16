@@ -8,11 +8,21 @@ const $ = (id) => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+// ---------- Duo mode ----------
+// index.html?duo=host|guest&hn=Name&gn=Name runs inside Valkyr Duo: each screen throws only its own die,
+// the app relays throws and the host's referee decides the round (see opennow-duo dice.rs).
+const QS = new URLSearchParams(location.search);
+const DUO = ['host', 'guest'].includes(QS.get('duo')) ? QS.get('duo') : null;
+const OTHER = DUO === 'host' ? 'guest' : 'host';
+const cleanName = (v, def) => (v || '').replace(/[<>]/g, '').trim().slice(0, 24) || def;
+
 // ---------- Players ----------
 const PLAYERS = {
-  host: { name: 'Anfitrión', article: 'al anfitrión', color: '#38bdf8', pip: '#0c4a6e', side: -1 },
-  guest: { name: 'Invitada', article: 'a la invitada', color: '#ff4d7d', pip: '#9f1239', side: 1 },
+  host: { name: cleanName(QS.get('hn'), 'Anfitrión'), article: '', color: '#38bdf8', pip: '#0c4a6e', side: -1 },
+  guest: { name: cleanName(QS.get('gn'), 'Invitada'), article: '', color: '#ff4d7d', pip: '#9f1239', side: 1 },
 };
+PLAYERS.host.article = QS.get('hn') ? `a ${PLAYERS.host.name}` : 'al anfitrión';
+PLAYERS.guest.article = QS.get('gn') ? `a ${PLAYERS.guest.name}` : 'a la invitada';
 
 // ---------- Sound (generated, no files) ----------
 let ctx = null;
@@ -258,7 +268,7 @@ function makeDie(who) {
   const body = new CANNON.Body({ mass: 1, material: diceMat, shape: new CANNON.Box(new CANNON.Vec3(0.5, 0.5, 0.5)), linearDamping: 0.1, angularDamping: 0.12, sleepSpeedLimit: 0.15, sleepTimeLimit: 0.35 });
   body.quaternion.setFromEuler(0, rand(0, 6.28), 0);
   world.addBody(body);
-  const d = { who, group, mesh, mats, toonMats, outline, squash: 0, aura, body, status: 'ready', value: null, chargeAt: 0, flash: 0, label: $(`float-${who}`) };
+  const d = { who, labels: FACE_VALUES, target: null, group, mesh, mats, toonMats, outline, squash: 0, aura, body, status: 'ready', value: null, chargeAt: 0, flash: 0, label: $(`float-${who}`) };
   let lastKnock = 0;
   body.addEventListener('collide', (e) => {
     const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
@@ -282,10 +292,59 @@ function placeAtSide(d) {
   if (tray.portrait) d.body.position.x = cx + side * Math.min(2, (tray.maxX - tray.minX) / 2 - 1);
 }
 
-function topFace(body) {
-  let best = -2, value = null;
-  LOCAL_NORMALS.forEach((n, i) => { const w = body.quaternion.vmult(n); if (w.y > best) { best = w.y; value = FACE_VALUES[i]; } });
-  return { value, flat: best > 0.93 };
+function topIndex(body) {
+  let best = -2, index = 0;
+  LOCAL_NORMALS.forEach((n, i) => { const w = body.quaternion.vmult(n); if (w.y > best) { best = w.y; index = i; } });
+  return { index, flat: best > 0.93 };
+}
+function topFace(body, labels = FACE_VALUES) {
+  const t = topIndex(body);
+  return { value: labels[t.index], index: t.index, flat: t.flat };
+}
+
+// ---------- Forced results (Duo) ----------
+// The value of a Duo throw is decided when it is launched and must show on both screens, whose physics
+// differ. A die can be relabelled with any of the 24 rotations of a real die (opposite faces still add
+// to 7): before the throw we predict which face lands up and relabel so that face carries the value.
+const ROTATIONS = (() => {
+  const out = [], perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  for (const pm of perms) for (let sg = 0; sg < 8; sg++) {
+    const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    pm.forEach((c, r) => { m[r][c] = (sg >> r) & 1 ? -1 : 1; });
+    const det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    if (det === 1) out.push(m);
+  }
+  return out;
+})();
+const NORMAL_ARRAYS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+function labelsFor(faceIndex, value) {
+  const options = ROTATIONS.map((m) => NORMAL_ARRAYS.map((n) => {
+    // label of face n = original label of R^T n
+    const r = [0, 1, 2].map((c) => m[0][c] * n[0] + m[1][c] * n[1] + m[2][c] * n[2]);
+    return FACE_VALUES[NORMAL_ARRAYS.findIndex((k) => k[0] === r[0] && k[1] === r[1] && k[2] === r[2])];
+  })).filter((l) => l[faceIndex] === value);
+  return options[Math.floor(Math.random() * options.length)] || FACE_VALUES;
+}
+function relabel(d, labels) { d.labels = labels; assignMats(d); }
+function assignMats(d) {
+  const set = style === 'toon' ? d.toonMats : d.mats;
+  d.mesh.material = d.labels.map((v) => set[FACE_VALUES.indexOf(v)]);
+}
+// Same world, walls and die, simulated ahead with the same fixed step; the other die is left out.
+function predictTop(d) {
+  const w = new CANNON.World({ gravity: world.gravity.clone(), allowSleep: true });
+  w.solver.iterations = world.solver.iterations;
+  for (const cm of world.contactmaterials) w.addContactMaterial(cm);
+  for (const b of [floor, ...walls]) { const c = new CANNON.Body({ mass: 0, material: b.material, shape: new CANNON.Plane() }); c.position.copy(b.position); c.quaternion.copy(b.quaternion); w.addBody(c); }
+  const src = d.body;
+  const b = new CANNON.Body({ mass: 1, material: diceMat, shape: new CANNON.Box(new CANNON.Vec3(0.5, 0.5, 0.5)), linearDamping: src.linearDamping, angularDamping: src.angularDamping, sleepSpeedLimit: src.sleepSpeedLimit, sleepTimeLimit: src.sleepTimeLimit });
+  b.position.copy(src.position); b.quaternion.copy(src.quaternion); b.velocity.copy(src.velocity); b.angularVelocity.copy(src.angularVelocity);
+  w.addBody(b);
+  for (let i = 0; i < 120 * 8; i++) {
+    w.step(1 / 120);
+    if (i > 72 && (b.sleepState === CANNON.Body.SLEEPING || (b.velocity.length() < 0.05 && b.angularVelocity.length() < 0.05))) break;
+  }
+  return topIndex(b).index;
 }
 
 // ---------- Throw interaction ----------
@@ -301,19 +360,21 @@ function handPos(d, t, power) {
 let result = null, tie = false;
 const powerOf = (d) => clamp((performance.now() - d.chargeAt) / 1300, 0.2, 1);
 
-function press(who) {
+function press(who, remote = false) {
   const d = dice[who];
-  if (d.status !== 'ready' || result) return;
+  if (d.status !== 'ready' || result || tie) return;
+  if (DUO && !remote && (who !== DUO || !duo.round)) return;
   audio();
   d.status = 'charging'; d.chargeAt = performance.now();
   d.body.type = CANNON.Body.KINEMATIC; d.body.velocity.setZero(); d.body.angularVelocity.set(rand(-6, 6), rand(-6, 6), rand(-6, 6));
   d.body.wakeUp(); d.label.classList.remove('show');
   ui();
 }
-function release(who) {
+function release(who, remote = null) {
   const d = dice[who];
   if (d.status !== 'charging') return;
-  const power = powerOf(d), side = PLAYERS[who].side;
+  if (DUO && !remote && who !== DUO) return;
+  const power = remote && Number.isFinite(remote.power) ? clamp(remote.power, 0.2, 1) : powerOf(d), side = PLAYERS[who].side;
   const width = tray.portrait ? tray.maxZ - tray.minZ : tray.maxX - tray.minX;
   const speed = (2.5 + power * 4.5) * clamp(width / 11, 0.55, 1.2);
   d.body.type = CANNON.Body.DYNAMIC; d.body.updateMassProperties();
@@ -323,6 +384,11 @@ function release(who) {
   d.body.angularVelocity.set(rand(-spin, spin), rand(-spin, spin), rand(-spin, spin));
   d.body.wakeUp();
   d.status = 'rolling'; d.value = null; d.thrownAt = performance.now();
+  if (DUO) {
+    d.target = remote ? remote.value : 1 + Math.floor(Math.random() * 6);
+    relabel(d, labelsFor(predictTop(d), d.target));
+    if (!remote) duoPost({ op: 'throw', round: duo.round, value: d.target, launch: { power } });
+  }
   whoosh(power); buzz(15);
   if (style === 'toon') { proj.set(d.body.position.x, d.body.position.y, d.body.position.z).project(camera); speed2d.burst((proj.x * 0.5 + 0.5) * host.clientWidth, (-proj.y * 0.5 + 0.5) * host.clientHeight, '#ffffff'); }
   burst(d.body.position, [PLAYERS[who].color, '#ffffff'], Math.round(10 + power * 20), 2 + power * 3, 0.5, 0.45, 2);
@@ -352,7 +418,7 @@ function applyTransform(d, dt) {
 function setStyle(next) {
   style = next;
   const toon = style === 'toon';
-  for (const d of Object.values(dice)) { d.mesh.material = toon ? d.toonMats : d.mats; d.outline.visible = toon; if (d.ears) d.ears.visible = toon && !!SKINS[looks[d.who].skin].ears; }
+  for (const d of Object.values(dice)) { assignMats(d); d.outline.visible = toon; if (d.ears) d.ears.visible = toon && !!SKINS[looks[d.who].skin].ears; }
   table.material = overGame ? shadowCatcher : (toon ? tableMats.toon : tableMats.real);
   trayLine.visible = !toon;
   renderer.toneMapping = toon ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
@@ -432,7 +498,7 @@ function sampleGameFrame() {
   g.fillStyle = '#fff'; g.font = '700 28px Inter, sans-serif'; g.fillText('NIVEL 12', W - 220, 80);
   return c.toDataURL('image/jpeg', 0.85);
 }
-$('game').style.backgroundImage = `url("${sampleGameFrame()}")`;
+if (!DUO) $('game').style.backgroundImage = `url("${sampleGameFrame()}")`;
 let overGame = false;
 const shadowCatcher = new THREE.ShadowMaterial({ opacity: 0.45 });
 function setBackdrop(over) {
@@ -489,7 +555,9 @@ function step() {
     if (d.status === 'rolling') {
       const sleeping = d.body.sleepState === CANNON.Body.SLEEPING || (performance.now() - d.thrownAt > 600 && d.body.velocity.length() < 0.05 && d.body.angularVelocity.length() < 0.05);
       if (sleeping) {
-        const f = topFace(d.body);
+        const f = topFace(d.body, d.labels);
+        // The prediction missed (the dice bumped into each other): relabel under the landing flash.
+        if (f.flat && d.target && f.value !== d.target) { relabel(d, labelsFor(f.index, d.target)); f.value = d.target; }
         if (!f.flat) { d.body.wakeUp(); d.body.velocity.set(rand(-1, 1), 2.5, rand(-1, 1)); d.body.angularVelocity.set(rand(-4, 4), 0, rand(-4, 4)); }
         else { d.status = 'settled'; d.value = f.value; settleTick(d.who); buzz(10); burst(d.body.position, ['#ffffff', PLAYERS[d.who].color], 18, 1.6, 1.4, 0.7, 3); d.label.textContent = d.value; d.label.classList.add('show'); if (style === 'toon') { fx.settle(d.body.position, PLAYERS[d.who].color); d.squash = 0.6; } evaluate(); ui(); }
       }
@@ -536,6 +604,7 @@ function suspenseCamera(dt, t) {
 function evaluate() {
   const h = dice.host, g = dice.guest;
   if (h.status !== 'settled' || g.status !== 'settled') return;
+  if (DUO) { duoShowOutcome(); return; }
   if (h.value === g.value) {
     tie = true; chime(false); buzz([20, 60, 20]); ui();
     setTimeout(() => { tie = false; h.status = g.status = 'ready'; h.value = g.value = null; h.label.classList.remove('show'); g.label.classList.remove('show'); ui(); }, 1500);
@@ -550,10 +619,77 @@ function evaluate() {
   shake = 0.15; ui();
 }
 function newRound() {
+  if (DUO) { duoPost({ op: DUO === 'host' ? 'open' : 'request' }); return; }
   result = null; tie = false;
   for (const d of Object.values(dice)) { d.status = 'ready'; d.value = null; d.label.classList.remove('show'); }
   ui();
 }
+function resetDice() {
+  result = null; tie = false;
+  for (const d of Object.values(dice)) {
+    d.status = 'ready'; d.value = null; d.target = null; d.label.classList.remove('show');
+    if (d.body.type !== CANNON.Body.DYNAMIC) { d.body.type = CANNON.Body.DYNAMIC; d.body.updateMassProperties(); }
+  }
+}
+
+// ---------- Duo bridge ----------
+// Native → page: window.valkyrDice.receive({action, ...}) with the dice events of opennow-duo.
+// Page → native: ValkyrDiceBridge.post(json) (Android) or window.webkit / console fallback.
+const duo = { round: 0, outcome: null, lastWinner: null };
+function duoPost(msg) {
+  const text = JSON.stringify(msg);
+  try {
+    if (window.ValkyrDiceBridge && window.ValkyrDiceBridge.post) window.ValkyrDiceBridge.post(text);
+    else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.valkyrDice) window.webkit.messageHandlers.valkyrDice.postMessage(text);
+    else console.log('valkyr-dice', text);
+  } catch (e) { /* bridge gone */ }
+}
+function duoShowOutcome() {
+  const o = duo.outcome, h = dice.host, g = dice.guest;
+  if (!o || h.status !== 'settled' || g.status !== 'settled') return;
+  duo.outcome = null;
+  if (o.action === 'tie') {
+    tie = true; chime(false); buzz([20, 60, 20]); ui();
+    setTimeout(() => { if (duo.round !== o.next) return; resetDice(); ui(); }, 1500);
+    duo.round = o.next;
+    return;
+  }
+  const winner = o.winner;
+  duo.lastWinner = o;
+  result = { winner, loser: winner === 'host' ? 'guest' : 'host' };
+  const p = dice[winner].body.position; halo.position.x = p.x; halo.position.z = p.z;
+  chime(winner === DUO); buzz([30, 40, 60]);
+  burst({ x: p.x, y: 1.2, z: p.z }, ['#ffd166', PLAYERS[winner].color, '#ffffff'], 160, 6, 1.4, 1.6, 7, true);
+  if (style === 'toon') fx.explode(p, [PLAYERS[winner].color, '#ffd166']);
+  shake = 0.15; ui();
+}
+window.valkyrDice = {
+  receive(ev) {
+    if (typeof ev === 'string') { try { ev = JSON.parse(ev); } catch (e) { return; } }
+    if (!DUO || !ev || typeof ev !== 'object') return;
+    switch (ev.action) {
+      case 'open':
+        duo.round = ev.round | 0; duo.outcome = null; duo.lastWinner = null; resetDice(); ui();
+        break;
+      case 'throw': {
+        if (ev.who !== OTHER || (ev.round | 0) !== duo.round) return;
+        const value = ev.value | 0, power = ev.launch && ev.launch.power;
+        if (value < 1 || value > 6) return;
+        const go = () => release(OTHER, { value, power: Number(power) });
+        if (dice[OTHER].status === 'ready') { press(OTHER, true); setTimeout(go, 280 + (Number(power) || 0.5) * 420); } else go();
+        break;
+      }
+      case 'result':
+      case 'tie':
+        if ((ev.round | 0) !== duo.round) return;
+        duo.outcome = ev; duoShowOutcome();
+        break;
+      case 'close':
+        duo.round = 0; duo.outcome = null; ui();
+        break;
+    }
+  },
+};
 
 // ---------- UI ----------
 function ui() {
@@ -563,17 +699,20 @@ function ui() {
     $(`score-${who}`).textContent = d.status === 'settled' ? d.value : d.status === 'rolling' ? '…' : '—';
     card.classList.toggle('won', !!result && result.winner === who);
     card.classList.toggle('lost', !!result && result.loser === who);
-    btn.disabled = !(d.status === 'ready' || d.status === 'charging') || !!result || tie;
+    btn.disabled = !(d.status === 'ready' || d.status === 'charging') || !!result || tie || (DUO && (who !== DUO || !duo.round));
     btn.classList.toggle('charging', d.status === 'charging');
     if (d.status !== 'charging') btn.style.setProperty('--p', '0%');
-    btn.textContent = d.status === 'charging' ? '¡Suelta!' : d.status === 'ready' ? 'Mantén para agitar' : d.status === 'rolling' ? 'Rodando…' : 'Listo';
+    btn.textContent = d.status === 'charging' ? (DUO && who !== DUO ? 'Agitando…' : '¡Suelta!') : d.status === 'ready' ? (DUO && who !== DUO ? `Esperando a ${PLAYERS[who].name}` : 'Mantén para agitar') : d.status === 'rolling' ? 'Rodando…' : 'Listo';
+    $(`card-${who}`).querySelector('.name').textContent = PLAYERS[who].name + (DUO === who ? ' (tú)' : '');
   }
   const banner = $('banner'), sub = $('sub');
   const waiting = ['host', 'guest'].filter((w) => ['ready', 'charging'].includes(dice[w].status)).map((w) => PLAYERS[w].name);
   if (result) {
     const w = PLAYERS[result.winner];
     banner.textContent = `¡Te toca, ${w.name}!`; banner.style.color = w.color;
-    sub.textContent = `${dice[result.winner].value} contra ${dice[result.loser].value} · el mando pasa ${w.article}`;
+    const handsTurn = !DUO || (duo.lastWinner && duo.lastWinner.handsTurn);
+    sub.textContent = `${dice[result.winner].value} contra ${dice[result.loser].value}` + (handsTurn ? ` · el mando pasa ${w.article}` : '');
+    if (DUO) banner.textContent = result.winner === DUO ? '¡Te toca a ti!' : `¡Le toca a ${w.name}!`;
   } else if (tie) {
     banner.textContent = '¡Empate!'; banner.style.color = '#ffd166'; sub.textContent = 'Mismo número: lancen otra vez';
   } else {
@@ -582,6 +721,7 @@ function ui() {
   }
   banner.classList.remove('pop'); void banner.offsetWidth; if (result || tie) banner.classList.add('pop');
   $('again').hidden = !result;
+  if (DUO) $('close').textContent = result ? 'A jugar' : 'Cerrar';
 }
 for (const who of ['host', 'guest']) {
   const btn = $(`btn-${who}`);
@@ -602,4 +742,12 @@ function resize() {
 }
 new ResizeObserver(resize).observe(host);
 if (location.hash === '#debug') window.__dice = dice;
-resize(); setStyle('toon'); applyLook('host'); applyLook('guest'); setBackdrop(false); ui(); step();
+if (DUO) {
+  document.documentElement.dataset.duo = DUO;
+  for (const who of ['host', 'guest']) $(`card-${who}`).querySelector('.avatar').textContent = PLAYERS[who].name.charAt(0).toUpperCase();
+  $('close').hidden = false;
+  $('close').addEventListener('click', () => duoPost({ op: 'close' }));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && skinsPanel.hidden) duoPost({ op: 'close' }); });
+}
+resize(); setStyle('toon'); applyLook('host'); applyLook('guest'); setBackdrop(!!DUO); ui(); step();
+if (DUO) duoPost({ op: 'ready' });
