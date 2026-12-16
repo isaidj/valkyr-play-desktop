@@ -903,6 +903,33 @@ FocusScope {
                     }
                 }
 
+                // Dados: decide whose turn it is
+                Rectangle {
+                    visible: Boolean(root.duo && root.duo.guestHostConnected)
+                    width: diceTxt.implicitWidth + 14
+                    height: 26
+                    radius: 13
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: "#38FFD166"
+                    border.color: "#88FFD166"
+                    Text {
+                        id: diceTxt
+                        anchors.centerIn: parent
+                        text: qsTr("Dados")
+                        color: "#FFFFFF"
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (root.duo) root.duo.openDice()
+                            root.restoreVideoFocus()
+                        }
+                    }
+                }
+
                 // Láser Toggle
                 Rectangle {
                     visible: Boolean(root.duo && root.duo.guestActive && !root.duo.guestControllerOnly)
@@ -1076,6 +1103,13 @@ FocusScope {
             }
         }
         onVisibleChanged: if (visible) stayButton.forceActiveFocus()
+    }
+
+    DesktopDuoDiceTable {
+        anchors.fill: parent
+        hostName: root.duo ? (root.duo.guestHostName || qsTr("Anfitrión")) : ""
+        guestName: root.duo ? (root.duo.guestNickname || qsTr("Invitada")) : ""
+        onClosed: root.restoreVideoFocus()
     }
 
     Keys.onPressed: event => {

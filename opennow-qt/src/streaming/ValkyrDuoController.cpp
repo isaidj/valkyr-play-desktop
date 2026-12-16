@@ -577,6 +577,56 @@ bool ValkyrDuoController::guestSendLaserPing(double x, double y)
     });
 }
 
+bool ValkyrDuoController::openDice()
+{
+    if (m_active && m_guestConnected)
+        return diceCommand(QVariantMap{{u"op"_s, u"open"_s}});
+    if (m_guestActive && m_guestHostConnected)
+        return diceCommand(QVariantMap{{u"op"_s, u"request"_s}});
+    return false;
+}
+
+bool ValkyrDuoController::diceCommand(const QVariantMap &command)
+{
+    static const QStringList allowed{u"open"_s, u"request"_s, u"throw"_s, u"close"_s};
+    const auto op = command.value(u"op"_s).toString();
+    if (!allowed.contains(op))
+        return false;
+    QJsonObject payload = QJsonObject::fromVariantMap(command);
+    payload.insert(u"action"_s, u"dice"_s);
+    if (op == u"close"_s)
+        hideDiceLocally();
+    if (m_active)
+        return sendDuoCommand(payload);
+    if (m_guestActive)
+        return sendGuestCommand(payload);
+    return false;
+}
+
+void ValkyrDuoController::hideDiceLocally()
+{
+    setDiceOpen(false, m_diceRole);
+}
+
+void ValkyrDuoController::setDiceOpen(bool open, const QString &role)
+{
+    if (m_diceOpen == open && m_diceRole == role)
+        return;
+    m_diceOpen = open;
+    m_diceRole = role;
+    emit diceOpenChanged();
+}
+
+void ValkyrDuoController::handleDiceEvent(const QJsonObject &event, const QString &role)
+{
+    const auto action = event.value(u"action"_s).toString();
+    if (action == u"open"_s)
+        setDiceOpen(true, role);
+    emit diceEvent(event.toVariantMap());
+    if (action == u"close"_s)
+        setDiceOpen(false, role);
+}
+
 void ValkyrDuoController::handleStreamerResponse(const QJsonObject &response)
 {
     const auto type = response.value(u"type"_s).toString();
@@ -692,6 +742,8 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
         } else {
             showBanner(u"El anfitrión conserva el mando por ahora"_s, u"#F59E0B"_s);
         }
+    } else if (kind == u"dice"_s) {
+        handleDiceEvent(event, u"guest"_s);
     } else if (kind == u"laser-ping"_s) {
         emit laserPingReceived(
             event.value(u"x"_s).toDouble(0.5),
@@ -710,6 +762,7 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
             startGuestReconnect();
         emit guestStateChanged();
     } else if (kind == u"stopped"_s) {
+        hideDiceLocally();
         m_guestConnecting = false;
         m_guestActive = false;
         m_guestHostConnected = false;
@@ -753,6 +806,8 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         m_guestChar = event.value(u"guestChar"_s).toString();
         m_videoMode = event.value(u"videoMode"_s).toString(u"webrtc"_s);
         m_allowGuestKbMouse = event.value(u"allowGuestKbMouse"_s).toBool();
+        if ((!m_active || !m_guestConnected) && m_diceRole == u"host"_s)
+            hideDiceLocally();
         if (event.value(u"rttMs"_s).isDouble()) {
             m_rttMs = event.value(u"rttMs"_s).toInt(-1);
             emit rttChanged();
@@ -793,6 +848,8 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         emit stateChanged();
         const auto name = event.value(u"guestName"_s).toString(u"Invitado"_s);
         showBanner(u"¡Sálvame! %1 te devolvió el mando al instante"_s.arg(name), u"#FF3B5C"_s);
+    } else if (kind == u"dice"_s) {
+        handleDiceEvent(event, u"host"_s);
     } else if (kind == u"laser-ping"_s) {
         emit laserPingReceived(
             event.value(u"x"_s).toDouble(0.5),

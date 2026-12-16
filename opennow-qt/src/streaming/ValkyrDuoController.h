@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QNetworkAccessManager>
 #include <QTimer>
+#include <QVariantMap>
 
 class NativeStreamRuntime;
 
@@ -69,6 +70,9 @@ class ValkyrDuoController final : public QObject
     Q_PROPERTY(bool guestPendingRequest READ guestPendingRequest NOTIFY guestStateChanged)
     Q_PROPERTY(QString guestTransportPath READ guestTransportPath NOTIFY guestStateChanged)
     Q_PROPERTY(int guestRttMs READ guestRttMs NOTIFY guestRttChanged)
+    // Dice round ("who plays?") open on this side; role is "host" or "guest".
+    Q_PROPERTY(bool diceOpen READ diceOpen NOTIFY diceOpenChanged)
+    Q_PROPERTY(QString diceRole READ diceRole NOTIFY diceOpenChanged)
 
 public:
     explicit ValkyrDuoController(NativeStreamRuntime *runtime = nullptr,
@@ -126,6 +130,8 @@ public:
     [[nodiscard]] bool guestPendingRequest() const { return m_guestPendingRequest; }
     [[nodiscard]] QString guestTransportPath() const { return m_guestTransportPath; }
     [[nodiscard]] int guestRttMs() const { return m_guestRttMs; }
+    [[nodiscard]] bool diceOpen() const { return m_diceOpen; }
+    [[nodiscard]] QString diceRole() const { return m_diceRole; }
 
     Q_INVOKABLE void setRelayUrl(const QString &url);
     Q_INVOKABLE void setHostName(const QString &name);
@@ -161,6 +167,12 @@ public:
     Q_INVOKABLE bool guestPanicHandoff();
     Q_INVOKABLE bool guestSendLaserPing(double x, double y);
 
+    // Dice (opennow-duo dice.rs): the host opens a round, the guest asks for one.
+    Q_INVOKABLE bool openDice();
+    // Commands from the dice table: {op: "throw"|"close"|"open"|"request", round, value, launch}.
+    Q_INVOKABLE bool diceCommand(const QVariantMap &command);
+    Q_INVOKABLE void hideDiceLocally();
+
 signals:
     void stateChanged();
     void rttChanged();
@@ -171,6 +183,8 @@ signals:
     void laserModeChanged();
     void pendingRequestChanged();
     void bannerChanged();
+    void diceOpenChanged();
+    void diceEvent(const QVariantMap &event);
     void laserPingReceived(double x, double y, const QString &color,
                            const QString &label, const QString &sender);
 
@@ -182,6 +196,8 @@ private:
     bool sendDuoCommand(const QJsonObject &payload);
     bool sendGuestCommand(const QJsonObject &payload);
     void handleGuestEvent(const QJsonObject &event);
+    void handleDiceEvent(const QJsonObject &event, const QString &role);
+    void setDiceOpen(bool open, const QString &role);
     void showBanner(const QString &message, const QString &accent);
     void setError(const QString &error);
     void loadConfig();
@@ -256,4 +272,6 @@ private:
     bool m_guestPendingRequest = false;
     QString m_guestTransportPath = QStringLiteral("wss");
     int m_guestRttMs = -1;
+    bool m_diceOpen = false;
+    QString m_diceRole;
 };

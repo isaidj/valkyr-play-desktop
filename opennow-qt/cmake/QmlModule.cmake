@@ -369,12 +369,14 @@ qt_add_qml_module(opennow-qt
         qml/desktop/stream/DesktopStreamStats.qml
         qml/desktop/stream/DesktopStreamToast.qml
         qml/desktop/stream/DesktopStreamToasts.qml
+        qml/desktop/stream/DesktopDuoDiceTable.qml
         qml/desktop/stream/DesktopValkyrDuoGuestScreen.qml
         qml/desktop/stream/DesktopValkyrDuoOverlay.qml
         qml/desktop/stream/DesktopValkyrDuoPage.qml
         qml/desktop/stream/DuoAvatar.qml
         qml/desktop/stream/DuoAvatarPicker.qml
         qml/desktop/stream/DuoAvatarCatalog.js
+        qml/desktop/stream/DuoDiceSim.js
         qml/desktop/updates/DesktopUpdateChip.qml
         qml/desktop/updates/DesktopUpdateHeadline.qml
         qml/desktop/updates/DesktopUpdatePanel.qml

@@ -197,6 +197,31 @@ Item {
             }
 
             Rectangle {
+                visible: Boolean(root.duo && root.duo.guestConnected)
+                width: diceTxt.implicitWidth + 14
+                height: 24
+                radius: 12
+                anchors.verticalCenter: parent.verticalCenter
+                color: "#38FFD166"
+                border.color: "#88FFD166"
+                Text {
+                    id: diceTxt
+                    anchors.centerIn: parent
+                    text: qsTr("Dados")
+                    color: "#FFFFFF"
+                    font.pixelSize: 11
+                    font.weight: Font.Bold
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (root.duo) root.duo.openDice()
+                    }
+                }
+            }
+
+            Rectangle {
                 width: laserTxt.implicitWidth + 14
                 height: 24
                 radius: 12
@@ -314,5 +339,11 @@ Item {
                 }
             }
         }
+    }
+
+    DesktopDuoDiceTable {
+        anchors.fill: parent
+        hostName: root.duo ? (root.duo.hostName || qsTr("Anfitrión")) : ""
+        guestName: root.duo ? (root.duo.guestName || qsTr("Invitado")) : ""
     }
 }
