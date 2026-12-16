@@ -993,7 +993,7 @@ FocusScope {
         radius: height / 2
         color: "#EE161B2E"
         border.width: 1
-        border.color: "#3324FFFFFF"
+        border.color: "#33FFFFFF"
         Row {
             id: reconnectRow
             anchors.centerIn: parent
