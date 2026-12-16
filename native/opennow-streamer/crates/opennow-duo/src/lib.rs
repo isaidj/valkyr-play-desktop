@@ -9,6 +9,7 @@ pub mod commands;
 pub mod guest;
 pub mod host;
 pub mod input_packet;
+pub mod latency;
 pub mod media;
 pub mod tap;
 

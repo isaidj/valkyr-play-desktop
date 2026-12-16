@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::latency::{CONGESTION_MESSAGE_TYPE, CongestionDrain};
 use crate::{
     DuoGamepadState, DuoInputArbiter, DuoMediaSubscription, DuoMode, DuoTurn, tap as duo_tap,
 };
@@ -552,6 +553,7 @@ fn run_duo_host_loop(
     let mut last_ping_at = Instant::now();
     let mut last_watchdog_at = Instant::now();
     let mut keyframe_gate = KeyframeGate::new();
+    let mut congestion = CongestionDrain::new();
     let mut last_gamepad_seq: Option<u64> = None;
 
     'main: loop {
@@ -1001,6 +1003,9 @@ fn run_duo_host_loop(
                     }
                     duo_tap::request_keyframe();
                 }
+                CONGESTION_MESSAGE_TYPE => {
+                    apply_congestion_report(&msg, &mut congestion, &emit_event);
+                }
                 _ => {
                     handle_guest_control_message(
                         &msg,
@@ -1035,7 +1040,18 @@ fn run_duo_host_loop(
             if keyframe_gate.retry_if_stalled(Instant::now(), rtc.is_waiting_for_keyframe()) {
                 duo_tap::request_keyframe();
             }
+            // The guest's path is queueing: hold video back until the queue empties, then
+            // restart on a keyframe (the skipped frames were references).
+            let media_now = Instant::now();
+            if congestion.take_resume(media_now) {
+                rtc.request_next_keyframe();
+                duo_tap::request_keyframe();
+            }
+            let hold_video = congestion.is_draining(media_now);
             for frame in media_sub.drain_pending() {
+                if hold_video && frame.is_video() {
+                    continue;
+                }
                 let codec = match frame.codec {
                     MediaCodec::H264 => DuoMediaCodec::H264,
                     MediaCodec::H265 => DuoMediaCodec::H265,
@@ -1059,6 +1075,7 @@ fn run_duo_host_loop(
                     DuoRtcEvent::IceConnected => {
                         status_dirty = true;
                         last_gamepad_seq = None;
+                        congestion.reset();
                         duo_tap::request_keyframe();
                     }
                     DuoRtcEvent::DataChannelOpen => {
@@ -1102,6 +1119,10 @@ fn run_duo_host_loop(
             }
             for txt in dc_messages {
                 if let Ok(msg) = serde_json::from_str::<Value>(&txt) {
+                    if msg.get("type").and_then(Value::as_str) == Some(CONGESTION_MESSAGE_TYPE) {
+                        apply_congestion_report(&msg, &mut congestion, &emit_event);
+                        continue;
+                    }
                     if msg.get("type").and_then(Value::as_str) == Some("gamepad")
                         && !accept_gamepad_seq(
                             &mut last_gamepad_seq,
@@ -1398,6 +1419,26 @@ fn handle_guest_control_message<F>(
             }
         }
         _ => {}
+    }
+}
+
+/// `{"type":"congestion","excessMs":N}` from the guest: N ms of video are queued on its path
+/// (0 = the queue emptied). See [`crate::latency`].
+fn apply_congestion_report(
+    msg: &Value,
+    congestion: &mut CongestionDrain,
+    emit_event: &DuoEventCallback,
+) {
+    let Some(excess_ms) = msg.get("excessMs").and_then(Value::as_u64) else {
+        return;
+    };
+    if congestion.on_report(Instant::now(), excess_ms) {
+        emit_event(json!({
+            "type": "valkyr-duo-event",
+            "event": "guest-congestion",
+            "excessMs": excess_ms,
+            "reports": congestion.reports(),
+        }));
     }
 }
 

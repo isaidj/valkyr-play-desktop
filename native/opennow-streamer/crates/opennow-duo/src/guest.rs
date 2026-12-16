@@ -18,6 +18,7 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
 use crate::host::{DuoEventCallback, build_relay_urls};
+use crate::latency::{ArrivalDelayTracker, CongestionReport};
 
 const GAMEPAD_KEEPALIVE_INTERVAL: Duration = Duration::from_millis(350);
 const RTT_PING_INTERVAL: Duration = Duration::from_secs(2);
@@ -711,6 +712,7 @@ fn run_duo_guest_loop(
     let mut last_pad = DuoGamepadState::NEUTRAL;
     let mut last_pad_sent_at = Instant::now();
     let mut prev_can_control = state.can_control();
+    let mut delay_tracker = ArrivalDelayTracker::new();
 
     'main: loop {
         // 1. Drain local Qt/UI commands
@@ -798,11 +800,13 @@ fn run_duo_guest_loop(
         let mut dc_messages = Vec::new();
         let mut status_dirty = false;
         let mut need_keyframe_ws = false;
+        let mut congestion_reports: Vec<CongestionReport> = Vec::new();
 
         if let Some(rtc) = rtc_guest.as_mut() {
             for ev in rtc.poll() {
                 match ev {
                     DuoGuestRtcEvent::IceConnected | DuoGuestRtcEvent::DataChannelOpen => {
+                        delay_tracker.reset();
                         status_dirty = true;
                         need_keyframe_ws = true;
                         rtc.request_keyframe();
@@ -816,6 +820,14 @@ fn run_duo_guest_loop(
                     DuoGuestRtcEvent::MediaFrame(frame) => {
                         if state.effective_controller_only() {
                             continue;
+                        }
+                        // Video and audio share the path, so both show a queue building up (and,
+                        // while the host holds video back, audio shows it emptying).
+                        if let Some(sent_at) = frame.sent_at
+                            && let Some(report) =
+                                delay_tracker.observe_instants(frame.received_at, sent_at)
+                        {
+                            congestion_reports.push(report);
                         }
                         match frame.codec {
                             DuoMediaCodec::H264 | DuoMediaCodec::H265 | DuoMediaCodec::Av1 => {
@@ -899,6 +911,16 @@ fn run_duo_guest_loop(
                     }
                 }
             }
+        }
+
+        for report in congestion_reports {
+            send_guest_control(&mut ws, &mut rtc_guest, &report.to_json());
+            emit_event(json!({
+                "type": "valkyr-duo-guest-event",
+                "event": "latency",
+                "congested": matches!(report, CongestionReport::Congested(_)),
+                "excessMs": report.excess_ms(),
+            }));
         }
 
         if need_keyframe_ws {
