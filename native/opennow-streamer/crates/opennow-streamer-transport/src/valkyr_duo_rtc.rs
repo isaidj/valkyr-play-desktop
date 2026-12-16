@@ -177,6 +177,10 @@ fn probe_stun_reflexive(socket: &UdpSocket, stun_host: &str) -> Option<SocketAdd
     None
 }
 
+/// UDP port the Duo host uses in internet mode. Forwarding it on the home router to the host
+/// machine gives mobile-data guests a direct path (lower latency than TURN).
+pub const DUO_HOST_FIXED_PORT: u16 = 47999;
+
 /// `VALKYR_DUO_FORCE_RELAY=1` offers only the TURN candidate: to check the relay path works
 /// without needing a carrier-NAT network.
 fn duo_force_relay() -> bool {
@@ -284,7 +288,13 @@ impl ValkyrDuoRtcHost {
     pub fn create_offer(enable_stun: bool) -> Result<(Self, String), String> {
         crate::install_crypto();
         let lan_ip = discover_lan_ipv4();
-        let socket = UdpSocket::bind("0.0.0.0:0")
+        // Internet mode: a fixed port, so a port forward on the home router (UDP
+        // DUO_HOST_FIXED_PORT -> this machine) lets guests behind carrier NAT connect directly
+        // instead of through TURN. Falls back to any port if it is busy (a second host).
+        let socket = enable_stun
+            .then(|| UdpSocket::bind(("0.0.0.0", DUO_HOST_FIXED_PORT)).ok())
+            .flatten()
+            .map_or_else(|| UdpSocket::bind("0.0.0.0:0"), Ok)
             .map_err(|e| format!("failed to bind Valkyr Duo UDP socket: {e}"))?;
         let bound_port = socket
             .local_addr()
@@ -329,6 +339,20 @@ impl ValkyrDuoRtcHost {
             );
             if let Ok(srflx_cand) = Candidate::from_sdp_string(&cand_line) {
                 rtc.add_local_candidate(srflx_cand);
+            }
+            // With a port forward the public side of the fixed port is the same port number,
+            // even when the NAT mapped this socket's STUN probe to another one.
+            if bound_port == DUO_HOST_FIXED_PORT && public_addr.port() != DUO_HOST_FIXED_PORT {
+                let forwarded = format!(
+                    "candidate:3 1 udp 1694498814 {} {} typ srflx raddr {} rport {}",
+                    public_addr.ip(),
+                    DUO_HOST_FIXED_PORT,
+                    local_addr.ip(),
+                    local_addr.port()
+                );
+                if let Ok(candidate) = Candidate::from_sdp_string(&forwarded) {
+                    rtc.add_local_candidate(candidate);
+                }
             }
         }
 
