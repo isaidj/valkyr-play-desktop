@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::DuoGamepadState;
 pub use crate::media::{
     GuestInputSource, GuestMediaFeedback, GuestMediaRuntime, GuestMediaSession, GuestVideoCodec,
+    GuestVideoFormat,
 };
 use opennow_media_types::{CapturedInput, EncodedFrame, MediaCodec};
 use opennow_streamer_transport::valkyr_duo_rtc::{
@@ -18,6 +19,7 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
 use crate::host::{DuoEventCallback, build_relay_urls};
+use crate::latency::{ArrivalDelayTracker, CongestionReport};
 
 const GAMEPAD_KEEPALIVE_INTERVAL: Duration = Duration::from_millis(350);
 const RTT_PING_INTERVAL: Duration = Duration::from_secs(2);
@@ -705,12 +707,15 @@ fn run_duo_guest_loop(
     let mut pending_ice: Vec<String> = Vec::new();
     let mut media_session: Option<Box<dyn GuestMediaSession>> = None;
     let mut media_codec_active: Option<GuestVideoCodec> = None;
+    let mut media_format_active: Option<GuestVideoFormat> = None;
+    let mut stream_format = GuestVideoFormat::default();
     let mut media_fb_rx: Option<Receiver<GuestMediaFeedback>> = None;
 
     let mut last_ping_at = Instant::now();
     let mut last_pad = DuoGamepadState::NEUTRAL;
     let mut last_pad_sent_at = Instant::now();
     let mut prev_can_control = state.can_control();
+    let mut delay_tracker = ArrivalDelayTracker::new();
 
     'main: loop {
         // 1. Drain local Qt/UI commands
@@ -798,11 +803,13 @@ fn run_duo_guest_loop(
         let mut dc_messages = Vec::new();
         let mut status_dirty = false;
         let mut need_keyframe_ws = false;
+        let mut congestion_reports: Vec<CongestionReport> = Vec::new();
 
         if let Some(rtc) = rtc_guest.as_mut() {
             for ev in rtc.poll() {
                 match ev {
                     DuoGuestRtcEvent::IceConnected | DuoGuestRtcEvent::DataChannelOpen => {
+                        delay_tracker.reset();
                         status_dirty = true;
                         need_keyframe_ws = true;
                         rtc.request_keyframe();
@@ -817,6 +824,14 @@ fn run_duo_guest_loop(
                         if state.effective_controller_only() {
                             continue;
                         }
+                        // Video and audio share the path, so both show a queue building up (and,
+                        // while the host holds video back, audio shows it emptying).
+                        if let Some(sent_at) = frame.sent_at
+                            && let Some(report) =
+                                delay_tracker.observe_instants(frame.received_at, sent_at)
+                        {
+                            congestion_reports.push(report);
+                        }
                         match frame.codec {
                             DuoMediaCodec::H264 | DuoMediaCodec::H265 | DuoMediaCodec::Av1 => {
                                 let target_video_codec = match frame.codec {
@@ -825,22 +840,45 @@ fn run_duo_guest_loop(
                                     DuoMediaCodec::Av1 => GuestVideoCodec::Av1,
                                     DuoMediaCodec::Opus => unreachable!(),
                                 };
-                                if media_codec_active != Some(target_video_codec) {
+                                // Keyframes carry the parameter sets: they say the stream's
+                                // real bit depth, chroma and HDR.
+                                if frame.keyframe
+                                    && let Some(format) =
+                                        crate::video_format::probe(target_video_codec, &frame.data)
+                                {
+                                    stream_format = format;
+                                }
+                                let format_changed = media_format_active.is_some()
+                                    && media_format_active != Some(stream_format)
+                                    && frame.keyframe;
+                                if media_codec_active != Some(target_video_codec) || format_changed
+                                {
                                     if let Some(old) = media_session.take() {
                                         old.stop();
                                     }
+                                    media_codec_active = None;
+                                    media_format_active = None;
                                     media_fb_rx = None;
                                     if let Some(runtime) = media_runtime.as_ref() {
                                         let (fb_tx, fb_rx) = channel();
-                                        match runtime.start(target_video_codec, fb_tx) {
+                                        match runtime.start(
+                                            target_video_codec,
+                                            stream_format,
+                                            fb_tx,
+                                        ) {
                                             Ok(session) => {
                                                 media_session = Some(session);
                                                 media_codec_active = Some(target_video_codec);
+                                                media_format_active = Some(stream_format);
                                                 media_fb_rx = Some(fb_rx);
                                                 emit_event(json!({
                                                     "type": "valkyr-duo-guest-event",
                                                     "event": "media-ready",
                                                     "codec": target_video_codec.label(),
+                                                    "bitDepth": stream_format.bit_depth,
+                                                    "hdr": stream_format.hdr_pq,
+                                                    "fullRange": stream_format.full_range,
+                                                    "yuv444": stream_format.yuv444,
                                                 }));
                                             }
                                             Err(err) => {
@@ -899,6 +937,16 @@ fn run_duo_guest_loop(
                     }
                 }
             }
+        }
+
+        for report in congestion_reports {
+            send_guest_control(&mut ws, &mut rtc_guest, &report.to_json());
+            emit_event(json!({
+                "type": "valkyr-duo-guest-event",
+                "event": "latency",
+                "congested": matches!(report, CongestionReport::Congested(_)),
+                "excessMs": report.excess_ms(),
+            }));
         }
 
         if need_keyframe_ws {

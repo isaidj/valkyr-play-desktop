@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use str0m::channel::ChannelId;
+use str0m::channel::{ChannelConfig, Reliability};
 use str0m::format::Codec;
 use str0m::media::{Direction, Frequency, KeyframeRequestKind, MediaKind, MediaTime, Mid, Pt};
 use str0m::net::{Protocol, Receive};
-use str0m::channel::{ChannelConfig, Reliability};
 use str0m::rtp::Extension;
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 
@@ -38,6 +38,24 @@ fn input_channel_config() -> ChannelConfig {
     }
 }
 
+/// OS socket buffers for the Duo UDP socket. A GFN keyframe at high bitrate is hundreds of
+/// packets that arrive back to back; the default buffers (a few hundred KB, or less) overflowed
+/// while the loop slept between ticks, losing keyframes and forcing endless keyframe requests.
+pub const DUO_SOCKET_BUFFER_BYTES: usize = 8 * 1024 * 1024;
+
+/// Best effort. Linux silently caps the size at `rmem_max`; macOS refuses a size above
+/// `kern.ipc.maxsockbuf` (8 MB by default, overhead included), so step down until one sticks.
+fn tune_duo_socket(socket: &UdpSocket) {
+    let sock = socket2::SockRef::from(socket);
+    let sizes = [DUO_SOCKET_BUFFER_BYTES, 6 << 20, 4 << 20, 2 << 20, 1 << 20];
+    let _ = sizes
+        .iter()
+        .find(|size| sock.set_recv_buffer_size(**size).is_ok());
+    let _ = sizes
+        .iter()
+        .find(|size| sock.set_send_buffer_size(**size).is_ok());
+}
+
 fn duo_rtc_config() -> RtcConfig {
     let mut config = RtcConfig::new()
         .enable_opus(true)
@@ -46,7 +64,9 @@ fn duo_rtc_config() -> RtcConfig {
         .enable_av1(true)
         .set_send_buffer_video(DUO_VIDEO_SEND_BUFFER)
         .set_send_buffer_audio(64);
-    config.extension_map().set(PLAYOUT_DELAY_EXT_ID, Extension::PlayoutDelay);
+    config
+        .extension_map()
+        .set(PLAYOUT_DELAY_EXT_ID, Extension::PlayoutDelay);
     config
 }
 use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
@@ -199,6 +219,7 @@ impl ValkyrDuoRtcHost {
         socket
             .set_nonblocking(true)
             .map_err(|e| format!("failed to set UDP socket nonblocking: {e}"))?;
+        tune_duo_socket(&socket);
 
         let now = Instant::now();
         let mut rtc = duo_rtc_config().build(now);
@@ -383,8 +404,15 @@ impl ValkyrDuoRtcHost {
                 };
                 let base = *self.audio_base_ts.get_or_insert(timestamp);
                 let rel_ts = timestamp.wrapping_sub(base);
-                let rate = if clock_rate_hz > 0 { clock_rate_hz } else { 48_000 };
-                let media_time = MediaTime::new(rel_ts, Frequency::new(rate).unwrap_or(Frequency::FORTY_EIGHT_KHZ));
+                let rate = if clock_rate_hz > 0 {
+                    clock_rate_hz
+                } else {
+                    48_000
+                };
+                let media_time = MediaTime::new(
+                    rel_ts,
+                    Frequency::new(rate).unwrap_or(Frequency::FORTY_EIGHT_KHZ),
+                );
                 if let Some(writer) = self.rtc.writer(self.audio_mid) {
                     let _ = writer.write(pt, now, media_time, data);
                 }
@@ -401,11 +429,21 @@ impl ValkyrDuoRtcHost {
                 };
                 let base = *self.video_base_ts.get_or_insert(timestamp);
                 let rel_ts = timestamp.wrapping_sub(base);
-                let rate = if clock_rate_hz > 0 { clock_rate_hz } else { 90_000 };
-                let media_time = MediaTime::new(rel_ts, Frequency::new(rate).unwrap_or(Frequency::NINETY_KHZ));
+                let rate = if clock_rate_hz > 0 {
+                    clock_rate_hz
+                } else {
+                    90_000
+                };
+                let media_time = MediaTime::new(
+                    rel_ts,
+                    Frequency::new(rate).unwrap_or(Frequency::NINETY_KHZ),
+                );
                 if let Some(writer) = self.rtc.writer(self.video_mid) {
                     let _ = writer
-                        .playout_delay(MediaTime::ZERO, MediaTime::from_millis(DUO_MAX_PLAYOUT_DELAY_MS))
+                        .playout_delay(
+                            MediaTime::ZERO,
+                            MediaTime::from_millis(DUO_MAX_PLAYOUT_DELAY_MS),
+                        )
                         .write(pt, now, media_time, data);
                 }
             }
@@ -506,6 +544,11 @@ pub struct DuoGuestMediaFrame {
     pub channels: u8,
     pub keyframe: bool,
     pub contiguous: bool,
+    /// When the host sent it (RTP abs-send-time mapped onto this device's clock, up to an
+    /// unknown constant offset), if the host sent the extension.
+    pub sent_at: Option<Instant>,
+    /// When this device handed it out.
+    pub received_at: Instant,
 }
 
 #[derive(Debug, Clone)]
@@ -557,6 +600,7 @@ impl ValkyrDuoRtcGuest {
         socket
             .set_nonblocking(true)
             .map_err(|e| format!("failed to set Guest UDP socket nonblocking: {e}"))?;
+        tune_duo_socket(&socket);
 
         let now = Instant::now();
         let mut rtc = duo_rtc_config().build(now);
@@ -686,11 +730,13 @@ impl ValkyrDuoRtcGuest {
 
     pub fn poll(&mut self) -> Vec<DuoGuestRtcEvent> {
         let mut events = Vec::new();
-        let now = Instant::now();
 
         loop {
             match self.socket.recv_from(&mut self.recv_buf) {
                 Ok((len, source)) => {
+                    // Per packet: a backlog drained in one go must not look like it all arrived
+                    // at the start of the tick.
+                    let now = Instant::now();
                     if let Ok(receive) = Receive::new(
                         Protocol::Udp,
                         source,
@@ -705,6 +751,7 @@ impl ValkyrDuoRtcGuest {
             }
         }
 
+        let now = Instant::now();
         let _ = self.rtc.handle_input(Input::Timeout(now));
 
         for _ in 0..256 {
@@ -791,6 +838,8 @@ impl ValkyrDuoRtcGuest {
                             channels: spec.channels.unwrap_or(2),
                             keyframe,
                             contiguous: data.contiguous,
+                            sent_at: data.ext_vals.abs_send_time,
+                            received_at: now,
                         }));
                     }
                     _ => {}
@@ -836,12 +885,17 @@ mod tests {
         host.accept_answer(&answer).expect("accept answer");
 
         let deadline = Instant::now() + Duration::from_secs(5);
-        let (mut control_ok, mut input_ok, mut sent_control, mut sent_input) = (false, false, false, false);
+        let (mut control_ok, mut input_ok, mut sent_control, mut sent_input) =
+            (false, false, false, false);
         while Instant::now() < deadline && !(control_ok && input_ok) {
             for ev in host.poll() {
                 if let DuoRtcEvent::DataChannelMessage(txt) = ev {
-                    if txt == "control" { control_ok = true; }
-                    if txt == "pad-1" { input_ok = true; }
+                    if txt == "control" {
+                        control_ok = true;
+                    }
+                    if txt == "pad-1" {
+                        input_ok = true;
+                    }
                 }
             }
             let _ = guest.poll();
@@ -855,7 +909,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(control_ok, "the reliable control channel must keep working");
-        assert!(sent_input && input_ok, "a pad state sent on the pre-negotiated input channel must reach the host");
+        assert!(
+            sent_input && input_ok,
+            "a pad state sent on the pre-negotiated input channel must reach the host"
+        );
         // The host must still send control messages on the control channel, not the input one.
         assert!(host.send_text("still-control"));
     }
@@ -906,17 +963,29 @@ mod tests {
 
         assert!(host.is_ice_connected());
         assert!(guest.is_ice_connected());
+        let rcvbuf = socket2::SockRef::from(&guest.socket)
+            .recv_buffer_size()
+            .unwrap_or(0);
+        assert!(
+            rcvbuf > 256 * 1024,
+            "guest socket buffer was raised: {rcvbuf}"
+        );
         assert!(guest_got_msg);
         assert!(host_got_msg);
 
         // Now verify real H.264 IDR keyframe delivery Host -> Guest over WebRTC RTP
         let h264_idr: Arc<[u8]> = Arc::from([
             0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xe0, 0x1f, 0x8d, 0x8d, 0x40, 0x28, 0x02, 0xdd,
-            0x00, 0xf0, 0x88, 0x45, 0x38,
-            0x00, 0x00, 0x00, 0x01, 0x68, 0xce, 0x3c, 0x80,
-            0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x00, 0x33, 0xff, 0xfe, 0xf6, 0xf0,
+            0x00, 0xf0, 0x88, 0x45, 0x38, 0x00, 0x00, 0x00, 0x01, 0x68, 0xce, 0x3c, 0x80, 0x00,
+            0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x00, 0x33, 0xff, 0xfe, 0xf6, 0xf0,
         ]);
-        host.write_media_frame(DuoMediaCodec::H264, Arc::clone(&h264_idr), 90_000, 90_000, true);
+        host.write_media_frame(
+            DuoMediaCodec::H264,
+            Arc::clone(&h264_idr),
+            90_000,
+            90_000,
+            true,
+        );
         let video_deadline = Instant::now() + Duration::from_secs(3);
         let mut guest_got_video = false;
         while Instant::now() < video_deadline && !guest_got_video {
@@ -927,10 +996,23 @@ mod tests {
                     && !frame.data.is_empty()
                 {
                     guest_got_video = true;
+                    // The guest's congestion detector needs the host's send time.
+                    let sent_at = frame.sent_at.expect("host sends abs-send-time");
+                    let one_way = frame
+                        .received_at
+                        .checked_duration_since(sent_at)
+                        .unwrap_or_default();
+                    assert!(
+                        one_way < Duration::from_secs(2),
+                        "loopback one-way {one_way:?}"
+                    );
                 }
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(guest_got_video, "Host H.264 keyframe must reach Guest over WebRTC");
+        assert!(
+            guest_got_video,
+            "Host H.264 keyframe must reach Guest over WebRTC"
+        );
     }
 }

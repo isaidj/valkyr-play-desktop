@@ -5,6 +5,8 @@ use std::sync::mpsc::Sender;
 
 use opennow_media_types::{CapturedInput, EncodedFrame};
 
+pub use crate::video_format::GuestVideoFormat;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuestVideoCodec {
     H264,
@@ -30,11 +32,13 @@ pub enum GuestMediaFeedback {
     PlaybackStarted,
 }
 
-/// Starts a decoder for the host's video. One session per codec; a codec change starts a new one.
+/// Starts a decoder for the host's video. One session per codec and format; a change of either
+/// starts a new one. `format` is read from the stream's parameter sets (see `video_format`).
 pub trait GuestMediaRuntime: Send + Sync {
     fn start(
         &self,
         codec: GuestVideoCodec,
+        format: GuestVideoFormat,
         feedback: Sender<GuestMediaFeedback>,
     ) -> Result<Box<dyn GuestMediaSession>, String>;
 }
