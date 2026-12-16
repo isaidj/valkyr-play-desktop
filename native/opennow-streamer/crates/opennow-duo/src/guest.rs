@@ -1150,6 +1150,10 @@ fn handle_host_message(
     };
     match kind {
         "room_ready" => {
+            // TURN servers for when the direct path cannot open (used when answering the offer).
+            if let Some(ice) = msg.get("iceServers") {
+                opennow_streamer_transport::valkyr_duo_turn::set_announced_ice_servers(ice);
+            }
             state.host_connected = msg
                 .get("peerConnected")
                 .and_then(Value::as_bool)

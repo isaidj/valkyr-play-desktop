@@ -875,6 +875,10 @@ fn run_duo_host_loop(
                     );
                 }
                 "room_ready" => {
+                    // TURN servers for peers behind carrier NAT (used when the offer is created).
+                    if let Some(ice) = msg.get("iceServers") {
+                        opennow_streamer_transport::valkyr_duo_turn::set_announced_ice_servers(ice);
+                    }
                     let already_there = msg
                         .get("peerConnected")
                         .and_then(Value::as_bool)

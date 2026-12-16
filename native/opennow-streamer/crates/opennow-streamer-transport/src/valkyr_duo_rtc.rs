@@ -11,6 +11,8 @@ use str0m::net::{Protocol, Receive};
 use str0m::rtp::Extension;
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 
+use crate::valkyr_duo_turn::{TurnClient, announced_turn_servers};
+
 /// Packets kept for NACK retransmission. The forwarded GFN stream can run at 50+ Mbps (~5k packets/s),
 /// so the old 128-packet history covered <30 ms and Wi-Fi NACKs arrived after the packet was gone,
 /// leaving the guest with permanent corruption. ~6000 packets keeps about one second.
@@ -175,6 +177,86 @@ fn probe_stun_reflexive(socket: &UdpSocket, stun_host: &str) -> Option<SocketAdd
     None
 }
 
+/// `VALKYR_DUO_FORCE_RELAY=1` offers only the TURN candidate: to check the relay path works
+/// without needing a carrier-NAT network.
+fn duo_force_relay() -> bool {
+    std::env::var_os("VALKYR_DUO_FORCE_RELAY").is_some_and(|v| v == "1")
+}
+
+/// How long allocating a TURN relay may hold up creating a peer, per server tried.
+const DUO_TURN_ALLOCATE_TIMEOUT: Duration = Duration::from_millis(700);
+
+/// Allocates a TURN relay (internet mode only) and adds it as a `typ relay` candidate, so a peer
+/// behind carrier-grade NAT (a phone on 4G/5G) can still be reached. The socket must be blocking.
+fn add_turn_candidate(rtc: &mut Rtc, socket: &UdpSocket, local_addr: SocketAddr, enable: bool) -> Option<TurnClient> {
+    if !enable {
+        return None;
+    }
+    let servers = announced_turn_servers();
+    if servers.is_empty() {
+        return None;
+    }
+    let turn = TurnClient::allocate(socket, &servers, DUO_TURN_ALLOCATE_TIMEOUT)?;
+    let candidate = Candidate::relayed(turn.relayed(), local_addr, "udp").ok()?;
+    rtc.add_local_candidate(candidate);
+    Some(turn)
+}
+
+/// Feeds one received datagram to str0m, unwrapping it first when it came through the TURN relay.
+fn feed_datagram(
+    rtc: &mut Rtc,
+    turn: &mut Option<TurnClient>,
+    local_addr: SocketAddr,
+    source: SocketAddr,
+    data: &[u8],
+    now: Instant,
+) {
+    if let Some(turn) = turn.as_mut()
+        && source == turn.server()
+    {
+        let relayed = turn.relayed();
+        if let Some((peer, payload)) = turn.unwrap(data)
+            && let Ok(receive) = Receive::new(Protocol::Udp, peer, relayed, payload)
+        {
+            let _ = rtc.handle_input(Input::Receive(now, receive));
+        }
+        return;
+    }
+    if let Ok(receive) = Receive::new(Protocol::Udp, source, local_addr, data) {
+        let _ = rtc.handle_input(Input::Receive(now, receive));
+    }
+}
+
+/// Sends what str0m wants sent: straight to the peer, or wrapped for the TURN relay when str0m
+/// picked the relayed candidate as the source.
+fn send_datagram(
+    socket: &UdpSocket,
+    turn: &mut Option<TurnClient>,
+    source: SocketAddr,
+    destination: SocketAddr,
+    data: &[u8],
+    now: Instant,
+) {
+    if let Some(turn) = turn.as_mut()
+        && source == turn.relayed()
+    {
+        let server = turn.server();
+        for packet in turn.wrap(destination, data, now) {
+            let _ = socket.send_to(&packet, server);
+        }
+        return;
+    }
+    let _ = socket.send_to(data, destination);
+}
+
+fn turn_keepalive(socket: &UdpSocket, turn: &mut Option<TurnClient>, now: Instant) {
+    if let Some(turn) = turn.as_mut()
+        && let Some(packet) = turn.poll(now)
+    {
+        let _ = socket.send_to(&packet, turn.server());
+    }
+}
+
 /// WebRTC Host peer backed by `str0m 0.23` for Valkyr Duo.
 /// Streams tapped GFN video (H.264/H.265/AV1) & Opus audio and runs the `"valkyr-duo"` DataChannel.
 pub struct ValkyrDuoRtcHost {
@@ -194,6 +276,7 @@ pub struct ValkyrDuoRtcHost {
     video_base_ts: Option<u64>,
     audio_base_ts: Option<u64>,
     recv_buf: Vec<u8>,
+    turn: Option<TurnClient>,
 }
 
 impl ValkyrDuoRtcHost {
@@ -224,10 +307,16 @@ impl ValkyrDuoRtcHost {
         let now = Instant::now();
         let mut rtc = duo_rtc_config().build(now);
 
-        if let Ok(host_cand) = Candidate::host(local_addr, "udp") {
+        if !duo_force_relay() && let Ok(host_cand) = Candidate::host(local_addr, "udp") {
             rtc.add_local_candidate(host_cand);
         }
-        if let Some(public_addr) = srflx
+        // The socket is nonblocking by now; allocating TURN needs blocking reads with a timeout.
+        let _ = socket.set_nonblocking(false);
+        let turn = add_turn_candidate(&mut rtc, &socket, local_addr, enable_stun);
+        socket
+            .set_nonblocking(true)
+            .map_err(|e| format!("failed to set UDP socket nonblocking: {e}"))?;
+        if !duo_force_relay() && let Some(public_addr) = srflx
             && public_addr != local_addr
         {
             // Add server-reflexive candidate so remote peers across NAT can punch through
@@ -282,6 +371,7 @@ impl ValkyrDuoRtcHost {
                 video_base_ts: None,
                 audio_base_ts: None,
                 recv_buf: vec![0u8; 65_536],
+                turn,
             },
             offer.to_sdp_string(),
         ))
@@ -459,14 +549,7 @@ impl ValkyrDuoRtcHost {
         loop {
             match self.socket.recv_from(&mut self.recv_buf) {
                 Ok((len, source)) => {
-                    if let Ok(receive) = Receive::new(
-                        Protocol::Udp,
-                        source,
-                        self.local_addr,
-                        &self.recv_buf[..len],
-                    ) {
-                        let _ = self.rtc.handle_input(Input::Receive(now, receive));
-                    }
+                    feed_datagram(&mut self.rtc, &mut self.turn, self.local_addr, source, &self.recv_buf[..len], now);
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(_) => break,
@@ -475,6 +558,7 @@ impl ValkyrDuoRtcHost {
 
         // Advance str0m timeout and flush outbound packets & events
         let _ = self.rtc.handle_input(Input::Timeout(now));
+        turn_keepalive(&self.socket, &mut self.turn, now);
 
         for _ in 0..256 {
             let Ok(output) = self.rtc.poll_output() else {
@@ -482,7 +566,7 @@ impl ValkyrDuoRtcHost {
             };
             match output {
                 Output::Transmit(tx) => {
-                    let _ = self.socket.send_to(&tx.contents, tx.destination);
+                    send_datagram(&self.socket, &mut self.turn, tx.source, tx.destination, &tx.contents, now);
                 }
                 Output::Timeout(_) => break,
                 Output::Event(ev) => match ev {
@@ -575,6 +659,7 @@ pub struct ValkyrDuoRtcGuest {
     video_reference_ready: bool,
     last_keyframe_req: Option<Instant>,
     recv_buf: Vec<u8>,
+    turn: Option<TurnClient>,
 }
 
 impl ValkyrDuoRtcGuest {
@@ -605,10 +690,16 @@ impl ValkyrDuoRtcGuest {
         let now = Instant::now();
         let mut rtc = duo_rtc_config().build(now);
 
-        if let Ok(host_cand) = Candidate::host(local_addr, "udp") {
+        if !duo_force_relay() && let Ok(host_cand) = Candidate::host(local_addr, "udp") {
             rtc.add_local_candidate(host_cand);
         }
-        if let Some(public_addr) = srflx
+        // The socket is nonblocking by now; allocating TURN needs blocking reads with a timeout.
+        let _ = socket.set_nonblocking(false);
+        let turn = add_turn_candidate(&mut rtc, &socket, local_addr, enable_stun);
+        socket
+            .set_nonblocking(true)
+            .map_err(|e| format!("failed to set UDP socket nonblocking: {e}"))?;
+        if !duo_force_relay() && let Some(public_addr) = srflx
             && public_addr != local_addr
         {
             let cand_line = format!(
@@ -645,6 +736,7 @@ impl ValkyrDuoRtcGuest {
                 video_reference_ready: false,
                 last_keyframe_req: None,
                 recv_buf: vec![0u8; 65_536],
+                turn,
             },
             answer.to_sdp_string(),
         ))
@@ -737,14 +829,7 @@ impl ValkyrDuoRtcGuest {
                     // Per packet: a backlog drained in one go must not look like it all arrived
                     // at the start of the tick.
                     let now = Instant::now();
-                    if let Ok(receive) = Receive::new(
-                        Protocol::Udp,
-                        source,
-                        self.local_addr,
-                        &self.recv_buf[..len],
-                    ) {
-                        let _ = self.rtc.handle_input(Input::Receive(now, receive));
-                    }
+                    feed_datagram(&mut self.rtc, &mut self.turn, self.local_addr, source, &self.recv_buf[..len], now);
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(_) => break,
@@ -753,6 +838,7 @@ impl ValkyrDuoRtcGuest {
 
         let now = Instant::now();
         let _ = self.rtc.handle_input(Input::Timeout(now));
+        turn_keepalive(&self.socket, &mut self.turn, now);
 
         for _ in 0..256 {
             let Ok(output) = self.rtc.poll_output() else {
@@ -760,7 +846,7 @@ impl ValkyrDuoRtcGuest {
             };
             match output {
                 Output::Transmit(tx) => {
-                    let _ = self.socket.send_to(&tx.contents, tx.destination);
+                    send_datagram(&self.socket, &mut self.turn, tx.source, tx.destination, &tx.contents, now);
                 }
                 Output::Timeout(_) => break,
                 Output::Event(ev) => match ev {

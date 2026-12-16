@@ -23,6 +23,7 @@ mod nvst_server_control;
 mod nvst_shutdown_reason;
 pub mod presentation_timing;
 pub mod valkyr_duo_rtc;
+pub mod valkyr_duo_turn;
 pub mod webrtc;
 
 pub use frame_stage_timing::{FrameStageTimings, StageSummary};
