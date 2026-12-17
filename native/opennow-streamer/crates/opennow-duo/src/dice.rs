@@ -9,6 +9,8 @@
 //! - host → guest: `open`, `throw` (host's die), `peer-throw` is never sent back, `result`, `tie`,
 //!   `close`.
 //! - guest → host: `request` (open a round), `throw` (guest's die), `close`.
+//! - both ways: `look` (`{skin, shape, faces}` ids of the die each player picked in their profile),
+//!   re-sent by the host on every `open` so a screen that opens later still shows the other's die.
 //!
 //! [`DiceTable`] is pure: it returns what to send and what to tell the UI, the host loop applies it.
 
@@ -55,6 +57,8 @@ pub struct DiceTable {
     host_value: Option<u8>,
     guest_value: Option<u8>,
     decided: bool,
+    host_look: Option<Value>,
+    guest_look: Option<Value>,
 }
 
 impl DiceTable {
@@ -84,6 +88,33 @@ impl DiceTable {
             "round": self.round,
             "openedBy": opened_by.as_str(),
         }));
+        if let Some(look) = &self.host_look {
+            fx.to_guest.push(look_message(DuoTurn::Host, look));
+        }
+        if let Some(look) = &self.guest_look {
+            fx.to_host_ui
+                .push(host_ui_event(&look_message(DuoTurn::Guest, look)));
+        }
+        fx
+    }
+
+    /// A player's die look (from their profile). Relayed to the other side and remembered.
+    pub fn set_look(&mut self, who: DuoTurn, raw: Option<&Value>) -> DiceEffects {
+        let mut fx = DiceEffects::default();
+        let Some(look) = sanitize_look(raw) else {
+            return fx;
+        };
+        let msg = look_message(who, &look);
+        match who {
+            DuoTurn::Host => {
+                self.host_look = Some(look);
+                fx.to_guest.push(msg);
+            }
+            DuoTurn::Guest => {
+                self.guest_look = Some(look);
+                fx.to_host_ui.push(host_ui_event(&msg));
+            }
+        }
         fx
     }
 
@@ -213,6 +244,7 @@ impl DiceTable {
                 )
             }
             Some("close") => self.close(),
+            Some("look") => self.set_look(DuoTurn::Guest, msg.get("look")),
             _ => DiceEffects::default(),
         }
     }
@@ -232,9 +264,32 @@ impl DiceTable {
                 )
             }
             Some("close") => self.close(),
+            Some("look") => self.set_look(DuoTurn::Host, raw.get("look")),
             _ => DiceEffects::default(),
         }
     }
+}
+
+fn look_message(who: DuoTurn, look: &Value) -> Value {
+    json!({ "type": DICE_MESSAGE_TYPE, "action": "look", "who": who.as_str(), "look": look })
+}
+
+/// `{skin, shape, faces}` with short lowercase ids only (the dice screen ignores unknown ids).
+pub fn sanitize_look(raw: Option<&Value>) -> Option<Value> {
+    let obj = raw?.as_object()?;
+    let mut out = Map::new();
+    for key in ["skin", "shape", "faces"] {
+        if let Some(id) = obj.get(key).and_then(Value::as_str).filter(|id| {
+            !id.is_empty()
+                && id.len() <= 24
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+        }) {
+            out.insert(key.into(), Value::String(id.into()));
+        }
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
 }
 
 fn round_and_value(msg: &Value) -> (u32, u8) {
@@ -309,7 +364,10 @@ pub fn sanitize_launch(raw: Option<&Value>) -> Value {
 /// Guest side: turns a host `dice` message into the guest UI event.
 pub fn guest_ui_event(msg: &Value) -> Option<Value> {
     let action = msg.get("action").and_then(Value::as_str)?;
-    if !matches!(action, "open" | "throw" | "result" | "tie" | "close") {
+    if !matches!(
+        action,
+        "open" | "throw" | "result" | "tie" | "close" | "look"
+    ) {
         return None;
     }
     let mut out = Map::new();
@@ -336,6 +394,9 @@ pub fn guest_ui_event(msg: &Value) -> Option<Value> {
     if action == "throw" {
         out.insert("launch".into(), sanitize_launch(msg.get("launch")));
     }
+    if action == "look" {
+        out.insert("look".into(), sanitize_look(msg.get("look"))?);
+    }
     Some(Value::Object(out))
 }
 
@@ -344,6 +405,8 @@ pub fn guest_command_message(raw: &Value) -> Option<Value> {
     match raw.get("op").and_then(Value::as_str)? {
         "request" => Some(json!({ "type": DICE_MESSAGE_TYPE, "action": "request" })),
         "close" => Some(json!({ "type": DICE_MESSAGE_TYPE, "action": "close" })),
+        "look" => sanitize_look(raw.get("look"))
+            .map(|look| json!({ "type": DICE_MESSAGE_TYPE, "action": "look", "look": look })),
         "throw" => {
             let (round, value) = round_and_value(raw);
             (1..=6).contains(&value).then(|| {
@@ -498,5 +561,34 @@ mod tests {
             m,
             json!({"type":"dice","action":"throw","round":3,"value":6,"launch":{"power":0.5}})
         );
+    }
+
+    #[test]
+    fn looks_are_sanitized_relayed_and_resent_on_open() {
+        let mut t = DiceTable::new();
+        let fx = t.on_host_command(
+            &json!({"op":"look","look":{"skin":"oro","shape":"<b>","faces":"puntos","x":1}}),
+            DuoMode::Relay,
+        );
+        assert_eq!(fx.to_guest[0]["action"], "look");
+        assert_eq!(fx.to_guest[0]["who"], "host");
+        assert_eq!(
+            fx.to_guest[0]["look"],
+            json!({"skin":"oro","faces":"puntos"})
+        );
+        let fx = t.on_guest_message(
+            &json!({"type":"dice","action":"look","look":{"skin":"galaxia"}}),
+            DuoMode::Relay,
+        );
+        assert_eq!(fx.to_host_ui[0]["event"], "dice");
+        assert_eq!(fx.to_host_ui[0]["who"], "guest");
+        let fx = t.open(DuoTurn::Host);
+        assert_eq!(actions(&fx.to_guest), ["open", "look"]);
+        assert_eq!(actions(&fx.to_host_ui), ["open", "look"]);
+        assert!(sanitize_look(Some(&json!({"skin":""}))).is_none());
+        let ev = guest_ui_event(&fx.to_guest[1]).unwrap();
+        assert_eq!(ev["look"]["skin"], "oro");
+        let msg = guest_command_message(&json!({"op":"look","look":{"skin":"neon"}})).unwrap();
+        assert_eq!(msg["action"], "look");
     }
 }
