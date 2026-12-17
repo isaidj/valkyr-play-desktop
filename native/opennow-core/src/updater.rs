@@ -1,7 +1,7 @@
 use crate::update_apply;
 use crate::update_apply::verification::{
     MAXIMUM_MANIFEST_BYTES, MAXIMUM_UPDATE_BYTES, UpdateManifest, embedded_update_key,
-    safe_asset_name, verify_manifest,
+    embedded_update_keys, safe_asset_name, verify_manifest, verify_manifest_any,
 };
 use reqwest::blocking::{Client, Response};
 use reqwest::header::{ACCEPT, USER_AGENT};
@@ -485,7 +485,7 @@ impl UpdaterService {
         available: &AvailableUpdate,
         progress: &mut dyn FnMut(u64),
     ) -> Result<DownloadedUpdate, String> {
-        let key = embedded_update_key()?;
+        let keys = embedded_update_keys()?;
         let manifest_response = self
             .client
             .get(&available.manifest_url)
@@ -496,7 +496,7 @@ impl UpdaterService {
         let manifest_bytes = read_bounded(manifest_response, MAXIMUM_MANIFEST_BYTES)?;
         let manifest = serde_json::from_slice::<UpdateManifest>(&manifest_bytes)
             .map_err(|_| "Signed update metadata is invalid JSON".to_owned())?;
-        verify_manifest(&manifest, &key)?;
+        verify_manifest_any(&manifest, &keys)?;
         if !manifest_matches_release(&manifest, available) {
             return Err(
                 "Signed update metadata does not match the selected release asset".to_owned(),
@@ -2231,6 +2231,38 @@ mod tests {
         verify_manifest(&manifest, &key).unwrap();
         manifest.size += 1;
         assert!(verify_manifest(&manifest, &key).is_err());
+    }
+
+    #[test]
+    fn any_pinned_key_in_a_rotation_list_verifies_a_manifest() {
+        use crate::update_apply::verification::decode_verifying_keys;
+        let new_key = SigningKey::from_bytes(&[9_u8; 32]);
+        let old_key = SigningKey::from_bytes(&[7_u8; 32]);
+        let stranger = SigningKey::from_bytes(&[5_u8; 32]);
+        let pinned = format!(
+            "{}, {}",
+            BASE64.encode(new_key.verifying_key().as_bytes()),
+            BASE64.encode(old_key.verifying_key().as_bytes())
+        );
+        let keys = decode_verifying_keys(&pinned).unwrap();
+        assert_eq!(keys.len(), 2);
+        for (signer, accepted) in [(&new_key, true), (&old_key, true), (&stranger, false)] {
+            let mut manifest = UpdateManifest {
+                schema_version: 1,
+                version: "1.0.22".to_owned(),
+                asset: "Valkyr-Play-1.0.22-macOS-arm64.dmg".to_owned(),
+                size: 123,
+                sha256: "cd".repeat(32),
+                signature: String::new(),
+            };
+            manifest.signature = BASE64.encode(
+                signer
+                    .sign(signature_payload(&manifest).as_bytes())
+                    .to_bytes(),
+            );
+            assert_eq!(verify_manifest_any(&manifest, &keys).is_ok(), accepted);
+        }
+        assert!(decode_verifying_keys(" , ").is_err());
     }
 
     #[test]

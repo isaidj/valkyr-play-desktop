@@ -21,12 +21,44 @@ pub struct UpdateManifest {
     pub signature: String,
 }
 
+/// First pinned key; kept for "is the updater configured" checks.
 pub fn embedded_update_key() -> Result<VerifyingKey, String> {
+    embedded_update_keys().map(|keys| keys[0])
+}
+
+/// Every pinned key. OPENNOW_UPDATE_ED25519_PUBLIC_KEY may list several base64 keys separated
+/// by commas, so a build can trust a new signing key and the previous one during a rotation.
+pub fn embedded_update_keys() -> Result<Vec<VerifyingKey>, String> {
     let encoded = option_env!("OPENNOW_UPDATE_ED25519_PUBLIC_KEY")
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .ok_or("This build has no pinned update signing key")?;
-    decode_verifying_key(encoded)
+    decode_verifying_keys(encoded)
+}
+
+pub fn decode_verifying_keys(encoded: &str) -> Result<Vec<VerifyingKey>, String> {
+    let keys = encoded
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(decode_verifying_key)
+        .collect::<Result<Vec<_>, _>>()?;
+    if keys.is_empty() {
+        return Err("This build has no pinned update signing key".to_owned());
+    }
+    Ok(keys)
+}
+
+/// Accepts the manifest when any pinned key verifies it.
+pub fn verify_manifest_any(manifest: &UpdateManifest, keys: &[VerifyingKey]) -> Result<(), String> {
+    let mut last = Err("This build has no pinned update signing key".to_owned());
+    for key in keys {
+        last = verify_manifest(manifest, key);
+        if last.is_ok() {
+            break;
+        }
+    }
+    last
 }
 
 pub fn decode_verifying_key(encoded: &str) -> Result<VerifyingKey, String> {
@@ -89,7 +121,7 @@ pub fn verify_signed_manifest(bytes: &[u8]) -> Result<UpdateManifest, String> {
     }
     let manifest = serde_json::from_slice(bytes)
         .map_err(|error| format!("Invalid update manifest: {error}"))?;
-    verify_manifest(&manifest, &embedded_update_key()?)?;
+    verify_manifest_any(&manifest, &embedded_update_keys()?)?;
     Ok(manifest)
 }
 

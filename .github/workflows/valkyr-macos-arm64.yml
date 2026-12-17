@@ -19,9 +19,12 @@ jobs:
       CARGO_TERM_COLOR: always
       SDL_VERSION: release-3.2.30
       OPENNOW_BUILD_VERSION: "1.0.22"
-      # Public half of the in-app update signing key (safe to publish). The private half is
-      # the VALKYR_UPDATE_ED25519_PRIVATE_KEY repository secret.
-      VALKYR_UPDATE_PUBLIC_KEY: "0J+qalP7+Pul4HGK59cYoZ0mMyr7pArfnIz3lKXMSdw="
+      # Public half of the in-app update signing key V2 (safe to publish). The private half is
+      # the VALKYR_UPDATE_ED25519_PRIVATE_KEY_V2 repository secret and the same key is kept on the
+      # release Mac, so releases can be signed there or here.
+      VALKYR_UPDATE_PUBLIC_KEY: "gMB4Ti+4EN5lKUwiHxhJ22dQ2vKpMfOLPtdLu5QbEk0="
+      # Keys the app trusts: V2 plus the retired V1 (whose private half is lost).
+      VALKYR_UPDATE_PINNED_KEYS: "gMB4Ti+4EN5lKUwiHxhJ22dQ2vKpMfOLPtdLu5QbEk0=,0J+qalP7+Pul4HGK59cYoZ0mMyr7pArfnIz3lKXMSdw="
       MACOSX_DEPLOYMENT_TARGET: "13.0"
       OPENNOW_MACOS_ARCH: arm64
       OPENNOW_MACOS_HOST_ARCH: x86_64
@@ -108,7 +111,7 @@ jobs:
             -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
             -DOPENNOW_MACOS_ADHOC_SIGN=ON \
             -DOPENNOW_BUILD_VERSION="$OPENNOW_BUILD_VERSION" \
-            -DOPENNOW_UPDATE_ED25519_PUBLIC_KEY="$VALKYR_UPDATE_PUBLIC_KEY" \
+            -DOPENNOW_UPDATE_ED25519_PUBLIC_KEY="$VALKYR_UPDATE_PINNED_KEYS" \
             -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/SDL-install"
           python3 - build/opennow-qt-release <<'PY'
           import pathlib, sys
@@ -150,10 +153,10 @@ jobs:
 
       - name: Sign in-app update manifest
         env:
-          VALKYR_UPDATE_ED25519_PRIVATE_KEY: ${{ secrets.VALKYR_UPDATE_ED25519_PRIVATE_KEY }}
+          VALKYR_UPDATE_ED25519_PRIVATE_KEY: ${{ secrets.VALKYR_UPDATE_ED25519_PRIVATE_KEY_V2 }}
         run: |
           if [ -z "$VALKYR_UPDATE_ED25519_PRIVATE_KEY" ]; then
-            echo "::error::Missing VALKYR_UPDATE_ED25519_PRIVATE_KEY secret; in-app updates would not install." >&2
+            echo "::error::Missing VALKYR_UPDATE_ED25519_PRIVATE_KEY_V2 secret; in-app updates would not install." >&2
             exit 1
           fi
           OPENSSL="$(brew --prefix openssl@3 2>/dev/null)/bin/openssl"
@@ -182,7 +185,7 @@ jobs:
           # No "-valkyr-play" suffix: clients up to 1.0.21 compare the tag-derived version with the
           # signed manifest as plain strings, so a suffixed tag makes their in-app update fail.
           TAG="v1.0.22"
-          NOTES="Valkyr Play v1.0.22 · Valkyr Duo: turnos con dados. Botón 🎲 en la barra de Duo: cada uno lanza su dado y el que saca más gana el turno (en modo Relevo el mando pasa solo). Duo por internet con datos móviles gracias a TURN y al puerto fijo 47999 del anfitrión. Incluye el arreglo de la actualización desde la app de la 1.0.22."
+          NOTES="Valkyr Play v1.0.22 · Valkyr Duo: turnos con dados. Botón 🎲 en la barra de Duo: cada uno lanza su dado y el que saca más gana el turno (en modo Relevo el mando pasa solo). Duo por internet con datos móviles gracias a TURN y al puerto fijo 47999 del anfitrión. Incluye el arreglo de la actualización desde la app de la 1.0.21. Cambia la llave de firma de las actualizaciones: si tienes la 1.0.21 o anterior, instala esta versión a mano una vez; desde aquí se actualiza sola."
           gh release create "$TAG" \
             --title "Valkyr Play v1.0.22 — Turnos con dados en Duo" \
             --target "$GITHUB_SHA" \

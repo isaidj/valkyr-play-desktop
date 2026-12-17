@@ -53,8 +53,8 @@ fn run() -> Result<(), String> {
         .ok_or_else(|| "update asset name is unsafe".to_owned())?
         .to_owned();
     let key = signing_key()?;
-    let verifying_key = configured_verifying_key()?;
-    if key.verifying_key() != verifying_key {
+    let verifying_keys = configured_verifying_keys()?;
+    if !verifying_keys.contains(&key.verifying_key()) {
         return Err(
             "OPENNOW_UPDATE_ED25519_PUBLIC_KEY does not match the protected signing key".to_owned(),
         );
@@ -69,7 +69,7 @@ fn run() -> Result<(), String> {
         signature: String::new(),
     };
     let signature = key.sign(signature_payload(&manifest).as_bytes());
-    verifying_key
+    key.verifying_key()
         .verify_strict(signature_payload(&manifest).as_bytes(), &signature)
         .map_err(|_| "generated update signature did not verify".to_owned())?;
     manifest.signature = BASE64.encode(signature.to_bytes());
@@ -99,10 +99,14 @@ fn signing_key() -> Result<SigningKey, String> {
     Ok(SigningKey::from_bytes(&bytes))
 }
 
-fn configured_verifying_key() -> Result<VerifyingKey, String> {
+fn configured_verifying_keys() -> Result<Vec<VerifyingKey>, String> {
     let encoded = env::var("OPENNOW_UPDATE_ED25519_PUBLIC_KEY")
         .map_err(|_| "OPENNOW_UPDATE_ED25519_PUBLIC_KEY is required".to_owned())?;
-    decode_verifying_key(&encoded)
+    encoded
+        .split(',')
+        .filter(|value| !value.trim().is_empty())
+        .map(decode_verifying_key)
+        .collect()
 }
 
 fn decode_verifying_key(encoded: &str) -> Result<VerifyingKey, String> {
