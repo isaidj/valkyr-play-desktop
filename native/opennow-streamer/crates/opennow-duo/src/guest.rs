@@ -460,7 +460,7 @@ fn send_guest_control(
         && ["buttons", "lt", "rt", "lx", "ly", "rx", "ry"]
             .iter()
             .all(|k| payload.get(*k).and_then(Value::as_i64).unwrap_or(0) == 0);
-    let continuous = matches!(kind, "gamepad" | "mouse_rel") && !neutral_pad;
+    let continuous = matches!(kind, "gamepad" | "mouse_rel" | "kbm_hold") && !neutral_pad;
     let mut payload = payload.clone();
     if kind == "gamepad" {
         payload["seq"] = json!(GAMEPAD_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1);
@@ -531,6 +531,48 @@ fn duo_gamepad_to_json(pad: DuoGamepadState) -> Value {
         "rx": pad.right_stick_x,
         "ry": pad.right_stick_y,
     })
+}
+
+/// Keys and mouse buttons the guest has pressed and not yet released.
+#[derive(Default)]
+struct GuestHeldKbm {
+    keys: std::collections::HashSet<u16>,
+    buttons: std::collections::HashSet<u8>,
+}
+
+impl GuestHeldKbm {
+    fn note(&mut self, input: &CapturedInput) {
+        match *input {
+            CapturedInput::Key {
+                virtual_key,
+                pressed,
+                ..
+            } => {
+                if pressed {
+                    self.keys.insert(virtual_key);
+                } else {
+                    self.keys.remove(&virtual_key);
+                }
+            }
+            CapturedInput::MouseButton { button, pressed } => {
+                if pressed {
+                    self.buttons.insert(button);
+                } else {
+                    self.buttons.remove(&button);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.keys.is_empty() && self.buttons.is_empty()
+    }
+
+    fn clear(&mut self) {
+        self.keys.clear();
+        self.buttons.clear();
+    }
 }
 
 pub(crate) fn captured_input_to_duo_json(
@@ -732,6 +774,10 @@ fn run_duo_guest_loop(
     let mut last_pad = DuoGamepadState::NEUTRAL;
     let mut last_pad_sent_at = Instant::now();
     let mut prev_can_control = state.can_control();
+    // Keys and mouse buttons the guest holds down; while any is held a keep-alive tells the host
+    // the guest is still there (otherwise its watchdog lets go of a key held longer than 1.5 s).
+    let mut held_kbm = GuestHeldKbm::default();
+    let mut last_kbm_hold_at = Instant::now();
     let mut delay_tracker = ArrivalDelayTracker::new();
 
     'main: loop {
@@ -998,7 +1044,15 @@ fn run_duo_guest_loop(
             // The host logs it too, so its file has both sides on one clock. Old hosts ignore it.
             if let Some(obj) = sample.as_object_mut() {
                 obj.insert("type".into(), json!(GUEST_STATS_MESSAGE_TYPE));
-                obj.insert("guestT".into(), json!(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)));
+                obj.insert(
+                    "guestT".into(),
+                    json!(
+                        SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0)
+                    ),
+                );
             }
             if let Some(rtc) = rtc_guest.as_mut()
                 && rtc.is_data_channel_open()
@@ -1075,6 +1129,9 @@ fn run_duo_guest_loop(
             );
         }
         prev_can_control = can_control;
+        if !can_control || !state.allow_guest_kb_mouse {
+            held_kbm.clear();
+        }
 
         let mut mouse_dx: i32 = 0;
         let mut mouse_dy: i32 = 0;
@@ -1115,6 +1172,7 @@ fn run_duo_guest_loop(
                     if let Some(payload) =
                         captured_input_to_duo_json(&other, state.allow_guest_kb_mouse)
                     {
+                        held_kbm.note(&other);
                         send_guest_control(&mut ws, &mut rtc_guest, &payload);
                     }
                 }
@@ -1146,6 +1204,14 @@ fn run_duo_guest_loop(
                 last_pad_sent_at = now;
                 send_guest_control(&mut ws, &mut rtc_guest, &duo_gamepad_to_json(last_pad));
             }
+        }
+
+        if can_control
+            && !held_kbm.is_empty()
+            && now.duration_since(last_kbm_hold_at) >= GAMEPAD_KEEPALIVE_INTERVAL
+        {
+            last_kbm_hold_at = now;
+            send_guest_control(&mut ws, &mut rtc_guest, &json!({ "type": "kbm_hold" }));
         }
 
         // 5. Periodic RTT ping

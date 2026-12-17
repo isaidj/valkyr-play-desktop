@@ -198,6 +198,13 @@ impl ArbiterState {
         }
     }
 
+    /// Something of the guest's is held down (pad, key or mouse button), so silence must release it.
+    fn guest_holds_anything(&self) -> bool {
+        !self.guest_gamepad.is_neutral()
+            || !self.guest_held_keys.is_empty()
+            || !self.guest_held_mouse_buttons.is_empty()
+    }
+
     fn effective_bitmap(&self) -> u16 {
         let base = self.host_bitmap | 0x0001;
         if self.guest_connected && self.mode == DuoMode::Player2 {
@@ -492,7 +499,11 @@ impl DuoInputArbiter {
             return None;
         }
         s.guest_gamepad = pad;
-        s.guest_last_seen = if pad.is_neutral() { None } else { Some(now) };
+        s.guest_last_seen = if s.guest_holds_anything() {
+            Some(now)
+        } else {
+            None
+        };
         let bitmap = s.effective_bitmap();
         match s.mode {
             DuoMode::Relay => Some(pad.to_captured_input(0, bitmap)),
@@ -591,6 +602,18 @@ impl DuoInputArbiter {
             delta_x: dx,
             delta_y: dy,
         })
+    }
+
+    /// Any sign of life from the guest (ping, keep-alive, mouse motion) keeps its held keys and
+    /// buttons down; without it the watchdog would let go of a key held longer than its timeout.
+    pub fn note_guest_alive(&self, now: Instant) {
+        let mut s = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if s.guest_holds_anything() {
+            s.guest_last_seen = Some(now);
+        }
     }
 
     /// Safety watchdog: releases held Guest sticks/buttons/keys if Guest goes silent >1.5s.
@@ -745,5 +768,39 @@ mod tests {
             modifiers: 0,
             pressed: false,
         }));
+    }
+
+    #[test]
+    fn guest_keep_alive_keeps_a_held_key_down_past_the_watchdog() {
+        let arbiter = DuoInputArbiter::new();
+        let t0 = Instant::now();
+        arbiter.activate(DuoMode::CoPilot, DuoTurn::Host, true);
+        arbiter.set_guest_connected(true);
+        assert!(arbiter.submit_guest_key(0x57, 0, true, t0).is_some()); // hold W
+        // A neutral pad from the guest's idle controller must not cancel the key's watchdog.
+        assert!(
+            arbiter
+                .submit_guest_gamepad(DuoGamepadState::NEUTRAL, t0)
+                .is_some()
+        );
+        for step in 1..=10_u64 {
+            let t = t0 + Duration::from_millis(350 * step);
+            arbiter.note_guest_alive(t);
+            assert!(arbiter.watchdog_tick(t).is_empty(), "released at {step}");
+        }
+        // Silence after the last keep-alive still lets go of the key.
+        let releases = arbiter.watchdog_tick(t0 + Duration::from_millis(3500 + 1600));
+        assert!(releases.contains(&CapturedInput::Key {
+            virtual_key: 0x57,
+            modifiers: 0,
+            pressed: false,
+        }));
+        // Nothing held: keep-alives do not arm the watchdog.
+        arbiter.note_guest_alive(t0 + Duration::from_secs(6));
+        assert!(
+            arbiter
+                .watchdog_tick(t0 + Duration::from_secs(9))
+                .is_empty()
+        );
     }
 }

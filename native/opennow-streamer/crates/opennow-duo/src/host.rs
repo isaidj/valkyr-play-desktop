@@ -1433,10 +1433,13 @@ fn handle_guest_control_message<F>(
                 .and_then(Value::as_i64)
                 .unwrap_or(0)
                 .clamp(-32767, 32767) as i16;
+            arbiter.note_guest_alive(now);
             if let Some(input) = arbiter.submit_guest_mouse_rel(dx, dy) {
                 submit_input(input);
             }
         }
+        // Sent by the guest every few hundred ms while it holds a key or mouse button.
+        "kbm_hold" => arbiter.note_guest_alive(now),
         "mouse_btn" => {
             let button = msg.get("button").and_then(Value::as_u64).unwrap_or(0) as u8;
             let down = msg.get("down").and_then(Value::as_bool).unwrap_or(false);
@@ -1525,6 +1528,7 @@ fn handle_guest_control_message<F>(
             }));
         }
         "ping" => {
+            arbiter.note_guest_alive(now);
             let ts = msg
                 .get("ts")
                 .and_then(Value::as_u64)
