@@ -53,12 +53,54 @@ Item {
         }
     }
 
+    // Soft light pooled at the bottom center where the beams meet, like a reflection on the bezel:
+    // a radial glow flattened into a wide ellipse.
+    Shape {
+        id: bloom
+        property real spread: 0
+        readonly property real span: Math.min(root.width * 0.55, 720) * (0.45 + 0.55 * spread)
+        x: (root.width - span) / 2
+        y: root.height - span / 2
+        width: span
+        height: span / 2
+        opacity: 0
+        visible: opacity > 0
+        transform: Scale { origin.y: bloom.height; yScale: 0.16 }
+        ShapePath {
+            strokeColor: "transparent"
+            fillGradient: RadialGradient {
+                centerX: bloom.width / 2; centerY: bloom.height
+                focalX: centerX; focalY: centerY
+                centerRadius: bloom.width / 2
+                GradientStop { position: 0; color: Qt.rgba(root.sweepColor.r, root.sweepColor.g, root.sweepColor.b, 0.55) }
+                GradientStop { position: 0.45; color: Qt.rgba(root.sweepColor.r, root.sweepColor.g, root.sweepColor.b, 0.18) }
+                GradientStop { position: 1; color: "transparent" }
+            }
+            startX: 0; startY: 0
+            PathLine { x: bloom.width; y: 0 }
+            PathLine { x: bloom.width; y: bloom.height }
+            PathLine { x: 0; y: bloom.height }
+            PathLine { x: 0; y: 0 }
+        }
+    }
+
     SequentialAnimation {
         id: sweepAnimation
         PropertyAction { target: beams; property: "opacity"; value: 0.8 }
-        NumberAnimation {
-            target: root; property: "progress"; from: 0; to: 1
-            duration: 1600; easing.type: Easing.InOutCubic
+        ParallelAnimation {
+            NumberAnimation {
+                target: root; property: "progress"; from: 0; to: 1
+                duration: 1600; easing.type: Easing.InOutCubic
+            }
+            // Where the two beams meet (bottom center) the light settles in a soft bloom.
+            SequentialAnimation {
+                PauseAnimation { duration: 960 }
+                ParallelAnimation {
+                    NumberAnimation { target: bloom; property: "opacity"; from: 0; to: 0.55; duration: 260; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: bloom; property: "spread"; from: 0.2; to: 1; duration: 900; easing.type: Easing.OutCubic }
+                }
+                NumberAnimation { target: bloom; property: "opacity"; to: 0; duration: 640; easing.type: Easing.InOutQuad }
+            }
         }
         NumberAnimation { target: beams; property: "opacity"; to: 0; duration: 220 }
         PropertyAction { target: root; property: "progress"; value: 0 }

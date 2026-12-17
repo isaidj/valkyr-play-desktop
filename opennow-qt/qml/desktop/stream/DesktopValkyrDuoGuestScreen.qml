@@ -912,10 +912,20 @@ FocusScope {
         color: "#99000000"
         readonly property var navItems: [resumeRow, turnActionRow, diceActionRow, laserActionRow,
             statsActionRow, pointerActionRow, leaveActionRow]
-        onVisibleChanged: if (visible) Qt.callLater(() => {
-            const first = Nav.first(guestMenu.navItems)
-            if (first) first.forceActiveFocus()
-        })
+        onVisibleChanged: if (visible) {
+            if (!AppController.reducedMotion) menuOpenAnimation.restart()
+            Qt.callLater(() => {
+                const first = Nav.first(guestMenu.navItems)
+                if (first) first.forceActiveFocus()
+            })
+        }
+        // The panel rises a few pixels and fades in, like the stream drawer slides in.
+        ParallelAnimation {
+            id: menuOpenAnimation
+            NumberAnimation { target: guestMenu; property: "opacity"; from: 0; to: 1; duration: 160; easing.type: Easing.OutCubic }
+            NumberAnimation { target: menuPanel; property: "scale"; from: 0.96; to: 1; duration: 220; easing.type: Easing.OutCubic }
+            NumberAnimation { target: menuPanel; property: "anchors.verticalCenterOffset"; from: 10; to: 0; duration: 220; easing.type: Easing.OutCubic }
+        }
         MouseArea {
             anchors.fill: parent
             onClicked: root.closeMenu()

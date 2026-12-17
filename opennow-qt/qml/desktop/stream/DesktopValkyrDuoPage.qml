@@ -141,16 +141,34 @@ FocusScope {
                 font.weight: Font.Bold
             }
         }
-        DuoAvatar {
+        // The pair at a glance: you and your guest, the one who plays now in front with a ring
+        // in the theme accent.
+        Item {
             id: guestFace
             visible: root.duo.active && root.duo.guestConnected
             x: backBtn.width + 12
-            width: visible ? 38 : 0
+            width: visible ? 62 : 0
             height: 38
             anchors.verticalCenter: parent.verticalCenter
-            avatarId: root.duo.guestAvatar || ""
-            fallbackName: root.guestLabel
-            ringColor: DesktopTokens.mint
+            readonly property bool guestPlays: root.relayTurns && root.duo.turn === "guest"
+            DuoAvatar {
+                x: guestFace.guestPlays ? 0 : 24
+                z: guestFace.guestPlays ? 0 : 1
+                width: 38; height: 38
+                avatarId: root.duo.myAvatar || ""
+                fallbackName: root.duo.hostName || "A"
+                ringColor: guestFace.guestPlays || !root.relayTurns ? DesktopTokens.seam : Theme.focus
+                Behavior on x { NumberAnimation { duration: DesktopTokens.motionDuration; easing.type: Easing.OutCubic } }
+            }
+            DuoAvatar {
+                x: guestFace.guestPlays ? 24 : 0
+                z: guestFace.guestPlays ? 1 : 0
+                width: 38; height: 38
+                avatarId: root.duo.guestAvatar || ""
+                fallbackName: root.guestLabel
+                ringColor: guestFace.guestPlays ? Theme.focus : DesktopTokens.seam
+                Behavior on x { NumberAnimation { duration: DesktopTokens.motionDuration; easing.type: Easing.OutCubic } }
+            }
         }
         Column {
             x: backBtn.width + 12 + (guestFace.visible ? guestFace.width + 12 : 0)
