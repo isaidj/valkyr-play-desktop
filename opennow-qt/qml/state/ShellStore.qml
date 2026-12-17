@@ -2169,9 +2169,16 @@ QtObject {
     function detachStreamForDuoHandoff() {
         if (!activeSession)
             return false
+        const released = activeSession
         cancelSessionRecovery()
         streamPollTimer.stop()
         stopNativeStreamer("Valkyr Duo: stream handed to the other computer", true)
+        // Forget the seat locally without session.stop, so this app never polls, recovers or
+        // closes a game that now runs on the other computer (quit included).
+        if (released.ownerScope) {
+            pendingSessionEnd = {sessionId: String(released.sessionId), ownerScope: released.ownerScope}
+            flushPendingSessionEnd()
+        }
         acceptStreamingSession(null)
         AppController.showOverlay("")
         if (AppController.route === "stream" || AppController.route === "inserting")
@@ -2873,6 +2880,12 @@ QtObject {
         if (termination.sessionId
                 && String(termination.sessionId) !== String(activeSession.sessionId))
             return
+        // The other Duo computer took the stream a moment before we let go: expected, no
+        // "session ended" notice.
+        if (duoHandoff.suppressRecovery) {
+            detachStreamForDuoHandoff()
+            return
+        }
         if (snapshot)
             streamer = snapshot
         reportSessionEnd(activeSession, "remote_ended", true)

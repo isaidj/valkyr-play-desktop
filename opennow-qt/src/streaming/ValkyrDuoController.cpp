@@ -15,6 +15,11 @@
 #include <QUrl>
 #include <QRandomGenerator>
 #include <QSysInfo>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+
+#include "diagnostics/DiagnosticsPaths.h"
 
 #include <algorithm>
 
@@ -330,6 +335,7 @@ bool ValkyrDuoController::sendGuestCommand(const QJsonObject &payload)
 bool ValkyrDuoController::startHost(const QString &gameTitle, bool useCloudRelay)
 {
     setError({});
+    m_ownerRoom.clear();
     if (!m_handoffSwap && !m_streamOwner) {
         m_streamOwner = true;
         emit handoffStateChanged();
@@ -522,8 +528,11 @@ bool ValkyrDuoController::joinGuest(const QString &codeOrInvite, bool controller
         return false;
     }
     setError({});
-    if (!m_handoffSwap && m_streamOwner) {
-        m_streamOwner = false;
+    // Joining a room this side created for a handoff keeps it the owner (also on reconnects);
+    // any other room makes it a plain guest.
+    const bool ownerRoom = !m_ownerRoom.isEmpty() && trimmed.toUpper().contains(m_ownerRoom);
+    if (m_streamOwner != ownerRoom) {
+        m_streamOwner = ownerRoom;
         emit handoffStateChanged();
     }
     m_guestScreenOpen = true;
@@ -537,7 +546,7 @@ bool ValkyrDuoController::joinGuest(const QString &codeOrInvite, bool controller
         {u"action"_s, u"join"_s},
         {u"codeOrInvite"_s, trimmed},
         {u"relayUrl"_s, m_relayUrl},
-        {u"nickname"_s, m_guestNickname},
+        {u"nickname"_s, ownerRoom ? m_hostName : m_guestNickname},
         {u"avatar"_s, m_myAvatar},
         {u"controllerOnly"_s, controllerOnly},
     });
@@ -751,6 +760,7 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
         emit guestStateChanged();
     } else if (kind == u"stream-handoff"_s) {
         const auto data = event.value(u"data"_s).toObject();
+        logHandoff(u"receive"_s, data.toVariantMap());
         if (data.value(u"op"_s).toString() == u"caps"_s)
             setPeerCanHoldStream(data.value(u"canHold"_s).toBool(false));
         else
@@ -898,6 +908,7 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         showBanner(u"¡Sálvame! %1 te devolvió el mando al instante"_s.arg(name), u"#FF3B5C"_s);
     } else if (kind == u"stream-handoff"_s) {
         const auto data = event.value(u"data"_s).toObject();
+        logHandoff(u"receive"_s, data.toVariantMap());
         if (data.value(u"op"_s).toString() == u"caps"_s)
             setPeerCanHoldStream(data.value(u"canHold"_s).toBool(false));
         else
@@ -961,11 +972,18 @@ bool ValkyrDuoController::sendStreamHandoff(const QVariantMap &message)
 {
     auto cmd = QJsonObject::fromVariantMap(message);
     cmd.insert(u"action"_s, u"stream-handoff"_s);
-    if (m_active)
-        return sendDuoCommand(cmd);
+    // A side is never host and guest at once; the guest check goes first because a host that
+    // was just let go of may still read active until its stop event arrives.
+    bool sent = false;
     if (m_guestActive)
-        return sendGuestCommand(cmd);
-    return false;
+        sent = sendGuestCommand(cmd);
+    else if (m_active)
+        sent = sendDuoCommand(cmd);
+    QVariantMap fields = message;
+    fields.insert(u"sent"_s, sent);
+    fields.insert(u"via"_s, m_guestActive ? u"guest"_s : (m_active ? u"host"_s : u"none"_s));
+    logHandoff(u"send"_s, fields);
+    return sent;
 }
 
 QString ValkyrDuoController::newRoomCode() const
@@ -985,7 +1003,10 @@ void ValkyrDuoController::showHandoffBanner(const QString &message, const QStrin
 
 bool ValkyrDuoController::startHostForHandoff(const QVariantMap &offer)
 {
-    if (m_relayUrl.isEmpty()) {
+    const auto offerRelay = offer.value(u"relayUrl"_s).toString().trimmed();
+    // Host on the relay the old holder named, so its join finds this room.
+    const auto relay = offerRelay.isEmpty() ? m_relayUrl : offerRelay;
+    if (relay.isEmpty()) {
         setError(u"Para pasar la transmisión hace falta el relay en la nube."_s);
         return false;
     }
@@ -1001,7 +1022,7 @@ bool ValkyrDuoController::startHostForHandoff(const QVariantMap &offer)
     m_handoffSwap = true;
     QJsonObject cmd{
         {u"action"_s, u"start"_s},
-        {u"relayUrl"_s, m_relayUrl},
+        {u"relayUrl"_s, relay},
         {u"roomCode"_s, offer.value(u"roomCode"_s).toString()},
         {u"hostName"_s, m_streamOwner ? m_hostName : m_guestNickname},
         {u"hostAvatar"_s, m_myAvatar},
@@ -1017,19 +1038,62 @@ bool ValkyrDuoController::startHostForHandoff(const QVariantMap &offer)
     const auto turn = offer.value(u"turn"_s).toString();
     if (ok && !turn.isEmpty())
         sendDuoCommand(QJsonObject{{u"action"_s, u"set-turn"_s}, {u"turn"_s, flip(turn)}});
+    logHandoff(u"host-start"_s, QVariantMap{
+        {u"handoffId"_s, offer.value(u"handoffId"_s)},
+        {u"roomCode"_s, offer.value(u"roomCode"_s)},
+        {u"relay"_s, relay},
+        {u"mode"_s, m_mode},
+        {u"turn"_s, turn.isEmpty() ? QString() : flip(turn)},
+        {u"owner"_s, m_streamOwner},
+        {u"ok"_s, ok},
+    });
     return ok;
 }
 
 bool ValkyrDuoController::joinGuestForHandoff(const QString &roomCode)
 {
     m_guestUserLeft = false;
-    m_handoffSwap = true;
-    // Join under the name this person had as host, so the other side still sees the same name.
-    const auto savedNick = m_guestNickname;
     if (m_streamOwner)
-        m_guestNickname = m_hostName;
+        m_ownerRoom = roomCode.trimmed().toUpper();
     const bool ok = joinGuest(roomCode, false);
-    m_guestNickname = savedNick;
-    m_handoffSwap = false;
+    logHandoff(u"guest-join"_s, QVariantMap{
+        {u"roomCode"_s, roomCode}, {u"owner"_s, m_streamOwner}, {u"ok"_s, ok}});
     return ok;
+}
+
+QString ValkyrDuoController::newHandoffId() const
+{
+    return QString::number(QRandomGenerator::system()->generate64(), 16).left(10);
+}
+
+void ValkyrDuoController::logHandoff(const QString &event, const QVariantMap &fields)
+{
+    QJsonObject line = QJsonObject::fromVariantMap(fields);
+    // Never write what could open the account; session ids are fine (they expire with it).
+    for (const auto &key : {u"accessToken"_s, u"idToken"_s, u"token"_s, u"ownerScope"_s})
+        line.remove(key);
+    line.insert(u"ts"_s, QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+    line.insert(u"event"_s, event);
+    line.insert(u"role"_s, m_active ? u"host"_s : (m_guestActive ? u"guest"_s : u"none"_s));
+    line.insert(u"owner"_s, m_streamOwner);
+    const auto json = QJsonDocument(line).toJson(QJsonDocument::Compact);
+    qInfo("Valkyr Duo handoff: %s", json.constData());
+
+    const auto root = coreDiagnosticsDataRoot();
+    if (root.isEmpty())
+        return;
+    QDir dir(root);
+    if (!dir.mkpath(u"diagnostics/duo-sessions"_s))
+        return;
+    const auto path = dir.filePath(u"diagnostics/duo-sessions/duo-handoff.jsonl"_s);
+    // Keep it small: one previous file is enough to look back at a bad switch.
+    if (QFileInfo(path).size() > 1024 * 1024) {
+        QFile::remove(path + u".1"_s);
+        QFile::rename(path, path + u".1"_s);
+    }
+    QFile file(path);
+    if (file.open(QIODevice::Append | QIODevice::Text)) {
+        file.write(json);
+        file.write("\n");
+    }
 }

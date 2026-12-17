@@ -188,6 +188,10 @@ public:
     Q_INVOKABLE bool joinGuestForHandoff(const QString &roomCode);
     Q_INVOKABLE QString newRoomCode() const;
     Q_INVOKABLE void showHandoffBanner(const QString &message, const QString &accent);
+    /// One JSON line in diagnostics/duo-sessions/duo-handoff.jsonl (and the app log): every
+    /// step of a stream handoff on this side, keyed by the handoff id both sides share.
+    Q_INVOKABLE void logHandoff(const QString &event, const QVariantMap &fields = {});
+    Q_INVOKABLE QString newHandoffId() const;
 
 signals:
     void stateChanged();
@@ -298,6 +302,9 @@ private:
     bool m_peerCanHoldStream = false;
     bool m_streamOwner = true;
     bool m_handoffSwap = false;
+    // Room created by a handoff in which this side stays the owner: rejoining it (reconnect,
+    // "Reconectar") keeps the owner flag and the owner's name.
+    QString m_ownerRoom;
     bool m_sentGuestCaps = false;
     bool m_sentHostCaps = false;
     void setPeerCanHoldStream(bool value);

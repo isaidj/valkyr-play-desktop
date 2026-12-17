@@ -264,6 +264,12 @@ FocusScope {
         z: 200
     }
 
+    // The original stream moving between the two Duo computers, above the game and the guest view.
+    DesktopDuoHandoffTransition {
+        anchors.fill: parent
+        z: 210
+    }
+
     DesktopGameModal {
         id: gameModal
         anchors.fill: parent

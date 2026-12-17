@@ -21,6 +21,7 @@ const OPS: &[&str] = &["caps", "offer", "claiming", "claimed", "failed", "reques
 /// Fields an offer may carry. Everything else is dropped so the channel never forwards
 /// arbitrary app state (or tokens) to the other side.
 const STRING_FIELDS: &[&str] = &[
+    "handoffId",
     "sessionId",
     "streamingBaseUrl",
     "serverIp",
