@@ -1035,7 +1035,7 @@ FocusScope {
                 DuoMenuRow {
                     id: pointerActionRow
                     visible: root.kbmAllowed && Qt.platform.os === "osx"
-                    glyph: "desktop-lock.svg"
+                    glyph: "lock"
                     title: qsTr("Atrapar el mouse en el juego")
                     switchVisible: true
                     switchOn: root.pointerLockWanted
