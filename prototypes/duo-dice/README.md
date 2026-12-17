@@ -12,3 +12,7 @@ Abrir `index.html`. `#debug` expone `window.__dice` para pruebas.
 
 Contenido: `src/dice.js` (escena, física, interacción, UI), `src/toon.js` (cel shading, contornos, efectos 2D,
 17 estilos de dado, formas, caras con puntos o números, orejas de Mishu).
+
+Modos por URL: `?duo=host|guest` (partida Duo), `?pick=1` (selector antiguo), `?try=1&look=…` ("Probar en 3D" desde
+la pantalla nativa "Mi dado" de Android: un solo dado, botón de lanzar y "Volver"), `?shot=1&look=…` (solo el dado
+sobre fondo transparente). Miniaturas de Android: `node tools/thumbs.js index.html <assets/duo-dice/thumbs>`.

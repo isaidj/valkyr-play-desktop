@@ -16,6 +16,11 @@ const DUO = ['host', 'guest'].includes(QS.get('duo')) ? QS.get('duo') : null;
 const OTHER = DUO === 'host' ? 'guest' : 'host';
 // index.html?pick=1&look=skin.shape.faces: profile picker (one die, only the dice panel).
 const PICK = !DUO && QS.get('pick') === '1';
+// index.html?try=1&look=...: "Probar" from the app's die picker (one die, throw it as often as you like).
+const TRY = !DUO && !PICK && QS.get('try') === '1';
+// index.html?shot=1&look=...: just the die on a transparent page, for the app's die thumbnails.
+const SHOT = !DUO && !PICK && !TRY && QS.get('shot') === '1';
+const SOLO = PICK || TRY || SHOT;
 const cleanName = (v, def) => (v || '').replace(/[<>]/g, '').trim().slice(0, 24) || def;
 
 // ---------- Players ----------
@@ -85,7 +90,7 @@ function chime(win) {
 // so a die stuck against a wall can never make the phone buzz without end.
 let buzzAt = 0;
 const buzz = (ms) => {
-  if (PICK) return;
+  if (PICK || SHOT) return;
   const now = performance.now();
   if (now - buzzAt < 120) return;
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
@@ -319,6 +324,8 @@ function placeAtSide(d) {
   if (tray.portrait) d.body.position.x = cx + side * Math.min(2, (tray.maxX - tray.minX) / 2 - 1);
   // Profile picker: the one die sits in the middle of the visible top half, above the panel.
   if (PICK && d.who === 'host') d.body.position.set(cx, 0.5, tray.minZ + (tray.maxZ - tray.minZ) * 0.28);
+  // Try: one die, thrown from the bottom (portrait) or the left (landscape) across the whole table.
+  if (TRY && d.who === 'host') d.body.position.set(tray.portrait ? cx : tray.minX + 1.4, 0.5, tray.portrait ? tray.maxZ - 1.2 : (tray.minZ + tray.maxZ) / 2);
 }
 
 function topIndex(body) {
@@ -391,6 +398,7 @@ const powerOf = (d) => clamp((performance.now() - d.chargeAt) / 1300, 0.2, 1);
 
 function press(who, remote = false) {
   const d = dice[who];
+  if (TRY && who === 'host' && d.status === 'settled') { d.status = 'ready'; d.value = null; }
   if (d.status !== 'ready' || result || tie) return;
   if (DUO && !remote && (who !== DUO || !duo.round)) return;
   audio();
@@ -478,11 +486,11 @@ function cleanLook(raw) {
 const QS_LOOK = (() => { const [skin, shape, faces] = (QS.get('look') || '').split('.'); return cleanLook({ skin, shape, faces }); })();
 for (const who of ['host', 'guest']) {
   looks[who] = { ...LOOK_DEFAULTS[who] };
-  if (DUO || PICK) continue;
+  if (DUO || SOLO) continue;
   try { const saved = JSON.parse(localStorage.getItem(`valkyr-dice-${who}`) || 'null'); if (saved && SKINS[saved.skin] && SHAPES[saved.shape]) Object.assign(looks[who], saved); } catch (e) { /* storage unavailable */ }
 }
 if (DUO) Object.assign(looks[DUO], QS_LOOK);
-if (PICK) Object.assign(looks.host, QS_LOOK);
+if (SOLO) Object.assign(looks.host, QS_LOOK);
 function applyLook(who) {
   const d = dice[who], look = looks[who], def = SKINS[look.skin], color = PLAYERS[who].color;
   d.toonMats.forEach((m, i) => { if (m.map) m.map.dispose(); m.map = skinTexture(look.skin, FACE_VALUES[i], color, look.faces); m.userData.rim.value.set(def.rim || color); m.userData.rimStrength.value = def.rim ? 0.5 : 0.8; m.needsUpdate = true; });
@@ -490,7 +498,7 @@ function applyLook(who) {
   d.mesh.geometry = GEOS[look.shape]; d.outline.geometry = GEOS[look.shape];
   if (!d.ears) { d.ears = makeEars(ramp); d.mesh.add(d.ears); }
   d.ears.visible = !!def.ears && style === 'toon';
-  if (!DUO && !PICK) { try { localStorage.setItem(`valkyr-dice-${who}`, JSON.stringify(look)); } catch (e) { /* storage unavailable */ } }
+  if (!DUO && !SOLO) { try { localStorage.setItem(`valkyr-dice-${who}`, JSON.stringify(look)); } catch (e) { /* storage unavailable */ } }
   if (PICK) duoPost({ op: 'pick', look: { ...look } });
   renderPicker();
 }
@@ -615,13 +623,21 @@ function step() {
   fx.update(realDt, t);
   speed2d.draw(realDt);
   updateWaves(realDt);
-  suspenseCamera(realDt, t);
+  if (SHOT) shotCamera(); else suspenseCamera(realDt, t);
   if (result) { halo.material.opacity = Math.min(0.75, halo.material.opacity + realDt * 2); halo.scale.setScalar(1.05 + Math.sin(t * 4) * 0.06); if (Math.random() < 0.25) burst({ x: halo.position.x + rand(-0.8, 0.8), y: 0.1, z: halo.position.z + rand(-0.8, 0.8) }, ['#ffd166', PLAYERS[result.winner].color], 1, 1.2, 2, 1, 1.5); }
   else halo.material.opacity = Math.max(0, halo.material.opacity - realDt * 3);
   renderer.render(scene, camera);
   requestAnimationFrame(step);
 }
 
+// Thumbnail: the die close up, three faces in view.
+function shotCamera() {
+  const d = dice.host;
+  d.body.type = CANNON.Body.KINEMATIC; d.body.velocity.setZero(); d.body.angularVelocity.setZero();
+  d.body.position.set(0, 0.5, 0); d.body.quaternion.setFromEuler(-0.12, 0.62, 0.0);
+  camera.fov = 33; camera.aspect = host.clientWidth / Math.max(1, host.clientHeight); camera.updateProjectionMatrix();
+  camera.position.set(0, 2.35, 2.55); camera.lookAt(0, 0.46, 0);
+}
 const camTarget = new THREE.Vector3(), lookTarget = new THREE.Vector3();
 function suspenseCamera(dt, t) {
   const rolling = Object.values(dice).filter((d) => d.status === 'rolling');
@@ -648,6 +664,7 @@ function suspenseCamera(dt, t) {
 
 function evaluate() {
   const h = dice.host, g = dice.guest;
+  if (TRY) { if (h.status === 'settled') { chime(true); buzz([20, 30, 40]); } ui(); return; }
   if (h.status !== 'settled' || g.status !== 'settled') return;
   if (DUO) { duoShowOutcome(); return; }
   if (h.value === g.value) {
@@ -755,6 +772,17 @@ function ui() {
     $(`card-${who}`).querySelector('.name').textContent = PLAYERS[who].name + (DUO === who ? ' (tú)' : '');
   }
   const banner = $('banner'), sub = $('sub');
+  if (TRY) {
+    const d = dice.host, btn = $('btn-host');
+    btn.disabled = d.status === 'rolling';
+    btn.textContent = d.status === 'charging' ? '¡Suelta!' : d.status === 'rolling' ? 'Rodando…' : d.status === 'settled' ? 'Lanzar otra vez' : 'Mantén para agitar';
+    banner.style.color = PLAYERS.host.color;
+    banner.textContent = d.status === 'settled' ? `¡Sacaste ${d.value}!` : d.status === 'rolling' ? '' : 'Prueba tu dado';
+    sub.textContent = d.status === 'settled' || d.status === 'rolling' ? '' : 'Mantén presionado para agitar y suelta para lanzar.';
+    banner.classList.remove('pop'); void banner.offsetWidth; if (d.status === 'settled') banner.classList.add('pop');
+    $('again').hidden = true;
+    return;
+  }
   const waiting = ['host', 'guest'].filter((w) => ['ready', 'charging'].includes(dice[w].status)).map((w) => PLAYERS[w].name);
   if (result) {
     const w = PLAYERS[result.winner];
@@ -801,6 +829,21 @@ if (DUO) {
 try { resize(); } catch (e) { console.error(e); }
 setStyle('toon'); applyLook('host'); applyLook('guest'); setBackdrop(!!DUO); ui(); step();
 if (DUO) { duoPost({ op: 'ready' }); duoPost({ op: 'look', look: { ...looks[DUO] } }); }
+if (TRY || SHOT) {
+  document.documentElement.dataset[TRY ? 'try' : 'shot'] = '1';
+  dice.guest.group.visible = false; world.removeBody(dice.guest.body);
+  if (TRY) {
+    $('close').hidden = false; $('close').textContent = 'Volver';
+    $('close').addEventListener('click', () => duoPost({ op: 'close' }));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') duoPost({ op: 'close' }); });
+    ui();
+  } else {
+    scene.background = null; renderer.setClearColor(0x000000, 0);
+    table.visible = false; trayLine.visible = false; halo.visible = false; dice.host.aura.visible = false;
+    sun.shadow && (dice.host.mesh.castShadow = false);
+  }
+  duoPost({ op: 'ready' });
+}
 if (PICK) {
   document.documentElement.dataset.pick = '1';
   dice.guest.group.visible = false;
