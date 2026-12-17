@@ -17,6 +17,8 @@ use crate::valkyr_duo_turn::{TurnClient, announced_turn_servers};
 /// so the old 128-packet history covered <30 ms and Wi-Fi NACKs arrived after the packet was gone,
 /// leaving the guest with permanent corruption. ~6000 packets keeps about one second.
 const DUO_VIDEO_SEND_BUFFER: usize = 6000;
+/// Opus frames the guest waits for a missing audio packet before going on (and concealing it).
+const DUO_AUDIO_REORDER_FRAMES: usize = 2;
 /// RTP header-extension id for playout-delay (not part of str0m's default map).
 const PLAYOUT_DELAY_EXT_ID: u8 = 6;
 /// Upper bound we ask the guest's jitter buffer to respect; WebRTC receivers otherwise grow it freely.
@@ -148,6 +150,10 @@ fn duo_rtc_config() -> RtcConfig {
         .enable_av1(true)
         .set_send_buffer_video(DUO_VIDEO_SEND_BUFFER)
         .set_send_buffer_audio(64)
+        // Audio has no retransmissions (no NACK for Opus), so waiting for a lost packet is pure
+        // delay: str0m's default holds 15 frames (300 ms of silence, then a burst the output
+        // queue partly drops). Two frames still absorb ordinary reordering.
+        .set_reordering_size_audio(DUO_AUDIO_REORDER_FRAMES)
         .set_stats_interval(Some(DUO_STATS_INTERVAL));
     config
         .extension_map()

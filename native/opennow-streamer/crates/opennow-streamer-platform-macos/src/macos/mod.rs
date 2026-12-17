@@ -170,6 +170,7 @@ pub struct BackendStats {
     pub opus_submitted: u64,
     pub opus_packets_dropped: u64,
     pub opus_decode_errors: u64,
+    pub opus_frames_concealed: u64,
     pub pcm_samples_dropped: u64,
     pub pcm_underrun_frames: u64,
 }
@@ -192,6 +193,7 @@ pub(super) struct Counters {
     opus_submitted: AtomicU64,
     opus_packets_dropped: AtomicU64,
     opus_decode_errors: AtomicU64,
+    opus_frames_concealed: AtomicU64,
     pcm_samples_dropped: AtomicU64,
     pcm_underrun_frames: AtomicU64,
 }
@@ -215,6 +217,7 @@ impl Counters {
             opus_submitted: self.opus_submitted.load(Ordering::Relaxed),
             opus_packets_dropped: self.opus_packets_dropped.load(Ordering::Relaxed),
             opus_decode_errors: self.opus_decode_errors.load(Ordering::Relaxed),
+            opus_frames_concealed: self.opus_frames_concealed.load(Ordering::Relaxed),
             pcm_samples_dropped: self.pcm_samples_dropped.load(Ordering::Relaxed),
             pcm_underrun_frames: self.pcm_underrun_frames.load(Ordering::Relaxed),
         }
@@ -335,6 +338,16 @@ impl StreamSink {
             return Err(BackendError::OpusPacketTooLarge(packet.len()));
         }
         self.submit_opus_owned(packet.to_vec())
+    }
+
+    /// Conceals `frames` lost Opus packets (packet-loss concealment) before the next real one,
+    /// so a network gap sounds like a short continuation instead of a click or a silent hole.
+    pub fn submit_opus_loss(&self, frames: u8) -> Result<SubmitOutcome, BackendError> {
+        let mut outcome = SubmitOutcome::Accepted;
+        for _ in 0..frames {
+            outcome = self.submit_opus_owned(Vec::new())?;
+        }
+        Ok(outcome)
     }
 
     fn submit_opus_owned(&self, packet: Vec<u8>) -> Result<SubmitOutcome, BackendError> {

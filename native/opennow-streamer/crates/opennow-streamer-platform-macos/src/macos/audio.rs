@@ -75,9 +75,26 @@ impl AudioPipeline {
                 let run_failures = Arc::clone(&worker_failures);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
                     let mut pcm = vec![0.0; MAX_OPUS_FRAME_SAMPLES_PER_CHANNEL * channels];
+                    // GFN and Duo both send 20 ms packets; corrected by the first real decode.
+                    let mut last_samples_per_channel = 960usize;
                     while let Some(packet) = worker_packets.pop_wait() {
-                        match decoder.decode_float(&packet, &mut pcm, false) {
+                        // An empty packet marks one lost frame: libopus conceals it (PLC). The
+                        // output is bounded to one frame so a loss never adds 120 ms of latency.
+                        let concealing = packet.is_empty();
+                        let output = if concealing {
+                            &mut pcm[..last_samples_per_channel * channels]
+                        } else {
+                            &mut pcm[..]
+                        };
+                        match decoder.decode_float(&packet, output, false) {
                             Ok(samples_per_channel) => {
+                                if concealing {
+                                    worker_counters
+                                        .opus_frames_concealed
+                                        .fetch_add(1, Ordering::Relaxed);
+                                } else {
+                                    last_samples_per_channel = samples_per_channel;
+                                }
                                 run_failures.audio_succeeded();
                                 let sample_count = samples_per_channel * channels;
                                 let written = worker_ring.push(&pcm[..sample_count]);

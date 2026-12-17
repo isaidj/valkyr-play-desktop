@@ -4597,13 +4597,40 @@ fn report_video_frame_accepted(shared: &SharedPipeline, frame: &EncodedFrame) {
     });
 }
 
+/// How many Opus frames to conceal before a frame that follows a gap. `frame_ticks` is the
+/// packet duration seen so far (GFN has used both 5 and 20 ms packets). Holes longer than ~60 ms
+/// are only partly concealed: stretching a guess further sounds worse and adds latency.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macos_missing_audio_frames(
+    previous: Option<u64>,
+    current: u64,
+    frame_ticks: u64,
+    clock_rate_hz: u32,
+) -> u8 {
+    let max_concealed_ticks = u64::from(clock_rate_hz) * 60 / 1_000;
+    let (Some(previous), true) = (previous, frame_ticks > 0) else {
+        return 1;
+    };
+    // RTP timestamps are 32-bit and wrap.
+    let delta = current.wrapping_sub(previous) & u64::from(u32::MAX);
+    if delta == 0 || delta > u64::from(u32::MAX) / 2 {
+        return 0;
+    }
+    let max_frames = (max_concealed_ticks / frame_ticks).clamp(1, 8);
+    let missing = (delta / frame_ticks).saturating_sub(1);
+    missing.min(max_frames) as u8
+}
+
 #[cfg(target_os = "macos")]
 fn run_macos_audio(shared: Arc<SharedPipeline>) {
     use opennow_streamer_platform_macos::{AudioFormat, SubmitOutcome};
 
     let mut configured_channels = 2;
+    let mut last_audio_timestamp: Option<u64> = None;
+    let mut audio_frame_ticks: u64 = 960;
     while let Some(frame) = shared.audio.pop() {
         if shared.paused.load(Ordering::Acquire) {
+            last_audio_timestamp = None;
             continue;
         }
         let native_sink = shared
@@ -4647,6 +4674,28 @@ fn run_macos_audio(shared: Arc<SharedPipeline>) {
             }
             configured_channels = channels;
         }
+        // Frames were lost before this one: conceal them instead of jumping straight on.
+        let previous_timestamp = last_audio_timestamp.replace(frame.timestamp);
+        if frame.contiguous
+            && let Some(previous) = previous_timestamp
+        {
+            let delta = frame.timestamp.wrapping_sub(previous) & u64::from(u32::MAX);
+            // Learn the packet duration from consecutive packets (at most 120 ms).
+            if delta > 0 && delta <= u64::from(frame.clock_rate_hz) * 120 / 1_000 {
+                audio_frame_ticks = delta;
+            }
+        }
+        if !frame.contiguous {
+            let missing = macos_missing_audio_frames(
+                previous_timestamp,
+                frame.timestamp,
+                audio_frame_ticks,
+                frame.clock_rate_hz,
+            );
+            if missing > 0 {
+                let _ = sink.submit_opus_loss(missing);
+            }
+        }
         match sink.submit_opus(&frame.data) {
             Ok(SubmitOutcome::Accepted | SubmitOutcome::Backpressured | SubmitOutcome::Paused) => {}
             Ok(SubmitOutcome::ReplacedOldest) => {
@@ -4680,6 +4729,21 @@ fn mark_macos_video_desynced(shared: &SharedPipeline, mid: &str, reason: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn missing_audio_frames_follow_the_rtp_timestamp_gap() {
+        use super::macos_missing_audio_frames as missing;
+        assert_eq!(missing(Some(0), 960, 960, 48_000), 0);
+        assert_eq!(missing(Some(0), 1_920, 960, 48_000), 1);
+        assert_eq!(missing(Some(0), 2_880, 960, 48_000), 2);
+        assert_eq!(missing(Some(0), 96_000, 960, 48_000), 3);
+        // 5 ms packets: at most 8 (the CoreAudio packet queue holds 12).
+        assert_eq!(missing(Some(0), 480, 240, 48_000), 1);
+        assert_eq!(missing(Some(0), 96_000, 240, 48_000), 8);
+        assert_eq!(missing(None, 960, 960, 48_000), 1);
+        assert_eq!(missing(Some(u64::from(u32::MAX) - 959), 960, 960, 48_000), 1);
+        assert_eq!(missing(Some(1_920), 960, 960, 48_000), 0);
+    }
+
     fn software_decoder_forbidden() -> bool {
         if !crate::HARDWARE_ONLY {
             return false;

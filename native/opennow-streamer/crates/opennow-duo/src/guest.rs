@@ -1018,7 +1018,9 @@ fn run_duo_guest_loop(
                                         timestamp: frame.timestamp,
                                         clock_rate_hz: frame.clock_rate_hz,
                                         keyframe: true,
-                                        contiguous: true,
+                                        // A gap lets the decoder conceal the lost audio (PLC)
+                                        // instead of jumping straight to the next packet.
+                                        contiguous: frame.contiguous,
                                         ssrc: None,
                                     });
                                 }
