@@ -14,6 +14,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const QS = new URLSearchParams(location.search);
 const DUO = ['host', 'guest'].includes(QS.get('duo')) ? QS.get('duo') : null;
 const OTHER = DUO === 'host' ? 'guest' : 'host';
+// index.html?pick=1&look=skin.shape.faces: profile picker (one die, only the dice panel).
+const PICK = !DUO && QS.get('pick') === '1';
 const cleanName = (v, def) => (v || '').replace(/[<>]/g, '').trim().slice(0, 24) || def;
 
 // ---------- Players ----------
@@ -290,6 +292,8 @@ function placeAtSide(d) {
   const side = PLAYERS[d.who].side, cx = (tray.minX + tray.maxX) / 2;
   d.body.position.set(side < 0 ? tray.minX + 1 : tray.maxX - 1, 0.5, tray.portrait ? (side < 0 ? tray.maxZ - 1.2 : tray.minZ + 1.2) : rand(-0.8, 0.8));
   if (tray.portrait) d.body.position.x = cx + side * Math.min(2, (tray.maxX - tray.minX) / 2 - 1);
+  // Profile picker: the one die sits in the middle of the visible top half, above the panel.
+  if (PICK && d.who === 'host') d.body.position.set(cx, 0.5, tray.minZ + (tray.maxZ - tray.minZ) * 0.28);
 }
 
 function topIndex(body) {
@@ -435,10 +439,25 @@ for (const b of document.querySelectorAll('[data-style]')) b.addEventListener('c
 // ---------- Dice looks: each player picks skin, shape and faces ----------
 const LOOK_DEFAULTS = { host: { skin: 'marfil', shape: 'redondo', faces: 'puntos' }, guest: { skin: 'marfil', shape: 'redondo', faces: 'puntos' } };
 const looks = {};
+const FACE_STYLES = ['puntos', 'numeros'];
+// Keeps only known ids, so a look from the network or the URL can never break the scene.
+function cleanLook(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  if (SKINS[raw.skin]) out.skin = raw.skin;
+  if (SHAPES[raw.shape]) out.shape = raw.shape;
+  if (FACE_STYLES.includes(raw.faces)) out.faces = raw.faces;
+  return out;
+}
+// In Duo (and in the profile picker) each player's die comes from their profile: ?look=skin.shape.faces.
+const QS_LOOK = (() => { const [skin, shape, faces] = (QS.get('look') || '').split('.'); return cleanLook({ skin, shape, faces }); })();
 for (const who of ['host', 'guest']) {
   looks[who] = { ...LOOK_DEFAULTS[who] };
+  if (DUO || PICK) continue;
   try { const saved = JSON.parse(localStorage.getItem(`valkyr-dice-${who}`) || 'null'); if (saved && SKINS[saved.skin] && SHAPES[saved.shape]) Object.assign(looks[who], saved); } catch (e) { /* storage unavailable */ }
 }
+if (DUO) Object.assign(looks[DUO], QS_LOOK);
+if (PICK) Object.assign(looks.host, QS_LOOK);
 function applyLook(who) {
   const d = dice[who], look = looks[who], def = SKINS[look.skin], color = PLAYERS[who].color;
   d.toonMats.forEach((m, i) => { if (m.map) m.map.dispose(); m.map = skinTexture(look.skin, FACE_VALUES[i], color, look.faces); m.userData.rim.value.set(def.rim || color); m.userData.rimStrength.value = def.rim ? 0.5 : 0.8; m.needsUpdate = true; });
@@ -446,7 +465,8 @@ function applyLook(who) {
   d.mesh.geometry = GEOS[look.shape]; d.outline.geometry = GEOS[look.shape];
   if (!d.ears) { d.ears = makeEars(ramp); d.mesh.add(d.ears); }
   d.ears.visible = !!def.ears && style === 'toon';
-  try { localStorage.setItem(`valkyr-dice-${who}`, JSON.stringify(look)); } catch (e) { /* storage unavailable */ }
+  if (!DUO && !PICK) { try { localStorage.setItem(`valkyr-dice-${who}`, JSON.stringify(look)); } catch (e) { /* storage unavailable */ } }
+  if (PICK) duoPost({ op: 'pick', look: { ...look } });
   renderPicker();
 }
 let pickerFor = 'host';
@@ -477,7 +497,7 @@ for (const t of document.querySelectorAll('#skins [data-for]')) t.addEventListen
 const skinsPanel = $('skins'), skinsBtn = $('skins-btn');
 function toggleSkins(open) { skinsPanel.hidden = !open; skinsBtn.setAttribute('aria-expanded', String(open)); if (open) { renderPicker(); skinsPanel.querySelector('[aria-selected=true]')?.focus(); } }
 skinsBtn.addEventListener('click', () => toggleSkins(skinsPanel.hidden));
-$('skins-close').addEventListener('click', () => { toggleSkins(false); skinsBtn.focus(); });
+$('skins-close').addEventListener('click', () => { if (PICK) { duoPost({ op: 'done', look: { ...looks.host } }); return; } toggleSkins(false); skinsBtn.focus(); });
 skinsPanel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { toggleSkins(false); skinsBtn.focus(); } });
 
 // ---------- Background: own table, or transparent over the game ----------
@@ -687,6 +707,10 @@ window.valkyrDice = {
       case 'close':
         duo.round = 0; duo.outcome = null; ui();
         break;
+      case 'look':
+        if (ev.who !== OTHER) return;
+        Object.assign(looks[OTHER], cleanLook(ev.look)); applyLook(OTHER);
+        break;
     }
   },
 };
@@ -750,4 +774,11 @@ if (DUO) {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && skinsPanel.hidden) duoPost({ op: 'close' }); });
 }
 resize(); setStyle('toon'); applyLook('host'); applyLook('guest'); setBackdrop(!!DUO); ui(); step();
-if (DUO) duoPost({ op: 'ready' });
+if (DUO) { duoPost({ op: 'ready' }); duoPost({ op: 'look', look: { ...looks[DUO] } }); }
+if (PICK) {
+  document.documentElement.dataset.pick = '1';
+  dice.guest.group.visible = false;
+  pickerFor = 'host';
+  toggleSkins(true);
+  duoPost({ op: 'ready' });
+}
