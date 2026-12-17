@@ -58,6 +58,88 @@ fn tune_duo_socket(socket: &UdpSocket) {
         .find(|size| sock.set_send_buffer_size(**size).is_ok());
 }
 
+/// How often str0m reports link stats (logged per Duo session for later analysis).
+const DUO_STATS_INTERVAL: Duration = Duration::from_secs(1);
+
+/// What str0m last reported about the Duo link, kept for the per-session log.
+#[derive(Debug, Clone, Default)]
+pub struct DuoLinkStats {
+    /// Bytes on the wire (all packets, both directions) since the peer started.
+    pub peer_bytes_tx: u64,
+    pub peer_bytes_rx: u64,
+    /// RTP payload bytes since the peer started.
+    pub media_bytes_tx: u64,
+    pub media_bytes_rx: u64,
+    pub egress_loss: Option<f32>,
+    pub ingress_loss: Option<f32>,
+    /// RTT from RTCP, ms.
+    pub rtt_ms: Option<u64>,
+    /// RTT of the last ICE consent check on the selected pair, ms.
+    pub ice_rtt_ms: Option<u64>,
+    pub local_addr: Option<SocketAddr>,
+    pub remote_addr: Option<SocketAddr>,
+    /// The selected pair goes through our TURN relay.
+    pub relayed: bool,
+    /// Video RTP counters (sent on the host, received on the guest).
+    pub video_bytes: u64,
+    pub video_packets: u64,
+    pub video_nacks: u64,
+    pub video_plis: u64,
+    pub video_firs: u64,
+    pub video_loss: Option<f32>,
+    /// Guest only: interarrival jitter of the video stream, RTP clock units.
+    pub video_jitter: Option<u32>,
+    pub updates: u64,
+}
+
+fn record_link_stats(
+    stats: &mut DuoLinkStats,
+    event: &Event,
+    video_mid: Option<Mid>,
+    turn: &Option<TurnClient>,
+) {
+    match event {
+        Event::PeerStats(peer) => {
+            stats.peer_bytes_tx = peer.peer_bytes_tx;
+            stats.peer_bytes_rx = peer.peer_bytes_rx;
+            stats.media_bytes_tx = peer.bytes_tx;
+            stats.media_bytes_rx = peer.bytes_rx;
+            stats.egress_loss = peer.egress_loss_fraction;
+            stats.ingress_loss = peer.ingress_loss_fraction;
+            stats.rtt_ms = peer.rtt.map(|d| d.as_millis() as u64);
+            if let Some(pair) = peer.selected_candidate_pair.as_ref() {
+                stats.local_addr = Some(pair.local.addr);
+                stats.remote_addr = Some(pair.remote.addr);
+                stats.ice_rtt_ms = pair.current_round_trip_time.map(|d| d.as_millis() as u64);
+                stats.relayed = turn.as_ref().is_some_and(|t| t.relayed() == pair.local.addr);
+            }
+            stats.updates += 1;
+        }
+        Event::MediaEgressStats(media) if Some(media.mid) == video_mid => {
+            stats.video_bytes = media.bytes;
+            stats.video_packets = media.packets;
+            stats.video_nacks = media.nacks;
+            stats.video_plis = media.plis;
+            stats.video_firs = media.firs;
+            if media.loss.is_some() {
+                stats.video_loss = media.loss;
+            }
+        }
+        Event::MediaIngressStats(media) if Some(media.mid) == video_mid => {
+            stats.video_bytes = media.bytes;
+            stats.video_packets = media.packets;
+            stats.video_nacks = media.nacks;
+            stats.video_plis = media.plis;
+            stats.video_firs = media.firs;
+            stats.video_jitter = Some(media.jitter);
+            if media.loss.is_some() {
+                stats.video_loss = media.loss;
+            }
+        }
+        _ => {}
+    }
+}
+
 fn duo_rtc_config() -> RtcConfig {
     let mut config = RtcConfig::new()
         .enable_opus(true)
@@ -65,7 +147,8 @@ fn duo_rtc_config() -> RtcConfig {
         .enable_h265(true)
         .enable_av1(true)
         .set_send_buffer_video(DUO_VIDEO_SEND_BUFFER)
-        .set_send_buffer_audio(64);
+        .set_send_buffer_audio(64)
+        .set_stats_interval(Some(DUO_STATS_INTERVAL));
     config
         .extension_map()
         .set(PLAYOUT_DELAY_EXT_ID, Extension::PlayoutDelay);
@@ -281,6 +364,7 @@ pub struct ValkyrDuoRtcHost {
     audio_base_ts: Option<u64>,
     recv_buf: Vec<u8>,
     turn: Option<TurnClient>,
+    link_stats: DuoLinkStats,
 }
 
 impl ValkyrDuoRtcHost {
@@ -396,6 +480,7 @@ impl ValkyrDuoRtcHost {
                 audio_base_ts: None,
                 recv_buf: vec![0u8; 65_536],
                 turn,
+                link_stats: DuoLinkStats::default(),
             },
             offer.to_sdp_string(),
         ))
@@ -403,6 +488,11 @@ impl ValkyrDuoRtcHost {
 
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
+    }
+
+    /// What str0m last reported about the link (updated about once a second).
+    pub fn link_stats(&self) -> &DuoLinkStats {
+        &self.link_stats
     }
 
     pub fn is_data_channel_open(&self) -> bool {
@@ -593,7 +683,10 @@ impl ValkyrDuoRtcHost {
                     send_datagram(&self.socket, &mut self.turn, tx.source, tx.destination, &tx.contents, now);
                 }
                 Output::Timeout(_) => break,
-                Output::Event(ev) => match ev {
+                Output::Event(ev) => match {
+                    record_link_stats(&mut self.link_stats, &ev, Some(self.video_mid), &self.turn);
+                    ev
+                } {
                     Event::IceConnectionStateChange(state) => match state {
                         IceConnectionState::Connected | IceConnectionState::Completed => {
                             if !self.ice_connected {
@@ -684,6 +777,7 @@ pub struct ValkyrDuoRtcGuest {
     last_keyframe_req: Option<Instant>,
     recv_buf: Vec<u8>,
     turn: Option<TurnClient>,
+    link_stats: DuoLinkStats,
 }
 
 impl ValkyrDuoRtcGuest {
@@ -761,6 +855,7 @@ impl ValkyrDuoRtcGuest {
                 last_keyframe_req: None,
                 recv_buf: vec![0u8; 65_536],
                 turn,
+                link_stats: DuoLinkStats::default(),
             },
             answer.to_sdp_string(),
         ))
@@ -768,6 +863,11 @@ impl ValkyrDuoRtcGuest {
 
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
+    }
+
+    /// What str0m last reported about the link (updated about once a second).
+    pub fn link_stats(&self) -> &DuoLinkStats {
+        &self.link_stats
     }
 
     pub fn is_data_channel_open(&self) -> bool {
@@ -873,7 +973,10 @@ impl ValkyrDuoRtcGuest {
                     send_datagram(&self.socket, &mut self.turn, tx.source, tx.destination, &tx.contents, now);
                 }
                 Output::Timeout(_) => break,
-                Output::Event(ev) => match ev {
+                Output::Event(ev) => match {
+                    record_link_stats(&mut self.link_stats, &ev, self.video_mid, &self.turn);
+                    ev
+                } {
                     Event::IceConnectionStateChange(state) => match state {
                         IceConnectionState::Connected | IceConnectionState::Completed => {
                             if !self.ice_connected {

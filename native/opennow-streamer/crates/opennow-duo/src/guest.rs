@@ -20,6 +20,7 @@ use tungstenite::{Message, WebSocket};
 
 use crate::host::{DuoEventCallback, build_relay_urls};
 use crate::latency::{ArrivalDelayTracker, CongestionReport};
+use crate::session_log::{DuoSessionLog, GUEST_STATS_MESSAGE_TYPE, MediaWindow, link_stats_json};
 
 const GAMEPAD_KEEPALIVE_INTERVAL: Duration = Duration::from_millis(350);
 const RTT_PING_INTERVAL: Duration = Duration::from_secs(2);
@@ -647,6 +648,20 @@ fn run_duo_guest_loop(
     captured_input: Arc<dyn GuestInputSource>,
     emit_event: DuoEventCallback,
 ) {
+    let session_log = DuoSessionLog::open("guest");
+    session_log.write(
+        "guest-config",
+        json!({
+            "room": room_code,
+            "relay": relay_url,
+            "lan": is_lan,
+            "controllerOnly": controller_only,
+        }),
+    );
+    let emit_event = session_log.wrap_events(emit_event);
+    let mut media_window = MediaWindow::default();
+    let mut max_excess_ms: i64 = 0;
+    let mut last_stats_at = Instant::now();
     let mut state = GuestDuoState::new(nickname.clone(), controller_only);
     let mut rtc_guest: Option<ValkyrDuoRtcGuest> = None;
 
@@ -839,6 +854,15 @@ fn run_duo_guest_loop(
                         {
                             congestion_reports.push(report);
                         }
+                        max_excess_ms = max_excess_ms.max(delay_tracker.excess_ms());
+                        if frame.codec == DuoMediaCodec::Opus {
+                            media_window.audio_frames += 1;
+                        } else {
+                            media_window.video(frame.data.len(), frame.keyframe);
+                            if !frame.contiguous {
+                                media_window.video_skipped += 1;
+                            }
+                        }
                         match frame.codec {
                             DuoMediaCodec::H264 | DuoMediaCodec::H265 | DuoMediaCodec::Av1 => {
                                 let target_video_codec = match frame.codec {
@@ -954,6 +978,35 @@ fn run_duo_guest_loop(
                 "congested": matches!(report, CongestionReport::Congested(_)),
                 "excessMs": report.excess_ms(),
             }));
+        }
+
+        let stats_now = Instant::now();
+        if stats_now.duration_since(last_stats_at) >= Duration::from_secs(2) {
+            let secs = stats_now.duration_since(last_stats_at).as_secs_f64();
+            last_stats_at = stats_now;
+            let mut sample = media_window.to_json(secs);
+            if let Some(obj) = sample.as_object_mut() {
+                obj.insert("excessMs".into(), json!(delay_tracker.excess_ms()));
+                obj.insert("maxExcessMs".into(), json!(max_excess_ms));
+                obj.insert("congested".into(), json!(delay_tracker.is_congested()));
+                if let Some(rtc) = rtc_guest.as_ref() {
+                    obj.insert("iceConnected".into(), json!(rtc.is_ice_connected()));
+                    obj.insert("link".into(), link_stats_json(rtc.link_stats()));
+                }
+            }
+            session_log.write("stats", sample.clone());
+            // The host logs it too, so its file has both sides on one clock. Old hosts ignore it.
+            if let Some(obj) = sample.as_object_mut() {
+                obj.insert("type".into(), json!(GUEST_STATS_MESSAGE_TYPE));
+                obj.insert("guestT".into(), json!(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)));
+            }
+            if let Some(rtc) = rtc_guest.as_mut()
+                && rtc.is_data_channel_open()
+            {
+                rtc.send_text(&sample.to_string());
+            }
+            media_window = MediaWindow::default();
+            max_excess_ms = 0;
         }
 
         if need_keyframe_ws {

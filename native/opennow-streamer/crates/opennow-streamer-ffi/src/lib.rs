@@ -1049,6 +1049,10 @@ pub unsafe extern "C" fn opennow_streamer_set_log_file(
             Ok(path) => path,
             Err(_) => return OpenNowStreamerStatus::InvalidConfig,
         };
+        // Duo session logs (one JSON-lines file per session) go next to the engine log.
+        if let Some(dir) = std::path::Path::new(path).parent() {
+            opennow_streamer_core::valkyr_duo_session_log::set_log_dir(dir.join("duo-sessions"));
+        }
         match log::set_log_file(path) {
             Ok(()) => {
                 log::log_line("INFO", "engine", "file log configured");

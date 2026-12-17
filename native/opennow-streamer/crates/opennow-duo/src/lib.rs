@@ -12,6 +12,7 @@ pub mod host;
 pub mod input_packet;
 pub mod latency;
 pub mod media;
+pub mod session_log;
 pub mod tap;
 pub mod video_format;
 

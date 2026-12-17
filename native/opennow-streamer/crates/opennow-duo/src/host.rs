@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::dice::{DICE_MESSAGE_TYPE, DiceEffects, DiceTable};
 use crate::latency::{CONGESTION_MESSAGE_TYPE, CongestionDrain};
+use crate::session_log::{DuoSessionLog, GUEST_STATS_MESSAGE_TYPE, MediaWindow, link_stats_json};
 use crate::{
     DuoGamepadState, DuoInputArbiter, DuoMediaSubscription, DuoMode, DuoTurn, tap as duo_tap,
 };
@@ -456,6 +457,20 @@ fn run_duo_host_loop(
     submit_input: DuoInputSubmitter,
     emit_event: DuoEventCallback,
 ) {
+    let session_log = DuoSessionLog::open("host");
+    session_log.write(
+        "host-config",
+        json!({
+            "room": room_code,
+            "transport": transport_mode,
+            "lan": is_lan,
+            "game": config.game_title,
+            "mode": format!("{:?}", config.mode),
+        }),
+    );
+    let emit_event = session_log.wrap_events(emit_event);
+    let mut media_window = MediaWindow::default();
+    let mut last_stats_at = Instant::now();
     let media_sub = DuoMediaSubscription::subscribe();
     let mut mode = config.mode;
     let mut turn = DuoTurn::Host;
@@ -1102,7 +1117,13 @@ fn run_duo_host_loop(
             let hold_video = congestion.is_draining(media_now);
             for frame in media_sub.drain_pending() {
                 if hold_video && frame.is_video() {
+                    media_window.video_skipped += 1;
                     continue;
+                }
+                if frame.is_video() {
+                    media_window.video(frame.data.len(), frame.keyframe);
+                } else {
+                    media_window.audio_frames += 1;
                 }
                 let codec = match frame.codec {
                     MediaCodec::H264 => DuoMediaCodec::H264,
@@ -1172,7 +1193,12 @@ fn run_duo_host_loop(
             for txt in dc_messages {
                 if let Ok(msg) = serde_json::from_str::<Value>(&txt) {
                     if msg.get("type").and_then(Value::as_str) == Some(CONGESTION_MESSAGE_TYPE) {
+                        session_log.write("guest-congestion", json!({ "report": msg }));
                         apply_congestion_report(&msg, &mut congestion, &emit_event);
+                        continue;
+                    }
+                    if msg.get("type").and_then(Value::as_str) == Some(GUEST_STATS_MESSAGE_TYPE) {
+                        session_log.write("guest-stats", json!({ "guest": msg }));
                         continue;
                     }
                     if msg.get("type").and_then(Value::as_str) == Some(DICE_MESSAGE_TYPE) {
@@ -1224,6 +1250,23 @@ fn run_duo_host_loop(
 
         // 4. Watchdog & periodic RTT ping
         let now = Instant::now();
+        if session_log.is_enabled() && now.duration_since(last_stats_at) >= Duration::from_secs(2) {
+            let secs = now.duration_since(last_stats_at).as_secs_f64();
+            last_stats_at = now;
+            let mut sample = media_window.to_json(secs);
+            if let Some(obj) = sample.as_object_mut() {
+                obj.insert("guestConnected".into(), json!(guest_connected));
+                obj.insert("draining".into(), json!(congestion.is_draining(now)));
+                obj.insert("congestionReports".into(), json!(congestion.reports()));
+                obj.insert("dcRttMs".into(), json!(rtt_ms));
+                if let Some(rtc) = rtc_host.as_ref() {
+                    obj.insert("iceConnected".into(), json!(rtc.is_ice_connected()));
+                    obj.insert("link".into(), link_stats_json(rtc.link_stats()));
+                }
+            }
+            session_log.write("stats", sample);
+            media_window = MediaWindow::default();
+        }
         if now.duration_since(last_watchdog_at) >= Duration::from_millis(120) {
             last_watchdog_at = now;
             for rel in arbiter.watchdog_tick(now) {

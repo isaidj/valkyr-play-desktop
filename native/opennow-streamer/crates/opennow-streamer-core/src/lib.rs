@@ -48,6 +48,7 @@ use opennow_duo::input_packet::captured_input_packet;
 use opennow_duo::input_packet::{InputTuning, tune_relative_mouse};
 pub use opennow_duo::{
     commands as valkyr_duo_commands, guest as valkyr_duo_guest, host as valkyr_duo,
+    session_log as valkyr_duo_session_log,
 };
 mod webrtc;
 
