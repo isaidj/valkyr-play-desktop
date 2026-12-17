@@ -1135,18 +1135,8 @@ FocusScope {
     }
 
     // ---- Short notices instead of anything fixed at the bottom of the game ----
-    readonly property bool kbmHintKey: Boolean(duo && duo.guestCanControl) && kbmAllowed
-    onKbmHintKeyChanged: if (kbmHintKey && inSession)
-        guestToast.show(qsTr("Teclado y ratón activos"),
-            qsTr("%1 suelta el mouse · %2 menú").arg(root.keyLabel(root.shortcutPointer)).arg(root.keyLabel(root.shortcutMenu)),
-            root.mineColor, 4200)
-    onTurnKeyChanged: {
-        if (turnKey === "" || !inSession) return
-        const mine = turnKey === "guest"
-        turnEdge.sweep(mine ? mineColor : theirsColor)
-        guestToast.show(mine ? qsTr("Tu turno") : qsTr("Turno de %1").arg(root.duo.guestHostChar || root.hostLabel),
-            mine && !kbmAllowed ? qsTr("juega con mando") : "", mine ? mineColor : theirsColor)
-    }
+    // Turn changes are only the edge light: no text over the game, so nobody is pulled out of it.
+    onTurnKeyChanged: if (turnKey !== "" && inSession) turnEdge.sweep(turnKey === "guest" ? mineColor : theirsColor)
     onInSessionChanged: {
         if (!inSession) {
             showMenu = false
@@ -1162,14 +1152,6 @@ FocusScope {
         welcomed = true
         guestToast.show(qsTr("Conectado con %1").arg(root.hostLabel),
             qsTr("%1 o Guide en el mando: menú Duo").arg(root.keyLabel(root.shortcutMenu)), root.mineColor, 4200)
-    }
-    Connections {
-        target: root.duo
-        ignoreUnknownSignals: true
-        function onBannerChanged() {
-            if (root.inSession && root.duo.bannerMessage.length > 0)
-                guestToast.show(root.duo.bannerMessage, "", root.duo.bannerAccent || root.mineColor, 3200)
-        }
     }
 
     // "¿Salir de la partida?" — leaving by accident is the most common way to lose a session.

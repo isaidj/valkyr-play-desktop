@@ -13,7 +13,7 @@ Item {
     property bool resting: false
     property color sweepColor: Theme.mediaAccent
     property real progress: 0
-    readonly property real stroke: 4
+    readonly property real stroke: 3
     readonly property real halfLength: Math.max(1, width + height)
     readonly property real beam: Math.max(80, halfLength * 0.34)
     enabled: false
@@ -55,10 +55,10 @@ Item {
 
     SequentialAnimation {
         id: sweepAnimation
-        PropertyAction { target: beams; property: "opacity"; value: 1 }
+        PropertyAction { target: beams; property: "opacity"; value: 0.8 }
         NumberAnimation {
             target: root; property: "progress"; from: 0; to: 1
-            duration: 1250; easing.type: Easing.InOutCubic
+            duration: 1600; easing.type: Easing.InOutCubic
         }
         NumberAnimation { target: beams; property: "opacity"; to: 0; duration: 220 }
         PropertyAction { target: root; property: "progress"; value: 0 }
@@ -93,12 +93,12 @@ Item {
         readonly property real i: root.stroke / 2
         // Soft halo under each beam, then the beam itself; one path per direction.
         Beam {
-            lineWidth: 12; alpha: 0.18
+            lineWidth: 10; alpha: 0.10
             tint: root.sweepColor; beamLength: root.beam; pathLength: root.halfLength; travel: root.progress
             PathSvg { path: "M %1 %2 L %3 %2 L %3 %4 L %1 %4".arg(root.width / 2).arg(beams.i).arg(root.width - beams.i).arg(root.height - beams.i) }
         }
         Beam {
-            lineWidth: 12; alpha: 0.18
+            lineWidth: 10; alpha: 0.10
             tint: root.sweepColor; beamLength: root.beam; pathLength: root.halfLength; travel: root.progress
             PathSvg { path: "M %1 %2 L %3 %2 L %3 %4 L %1 %4".arg(root.width / 2).arg(beams.i).arg(beams.i).arg(root.height - beams.i) }
         }

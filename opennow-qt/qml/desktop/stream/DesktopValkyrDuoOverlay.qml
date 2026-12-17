@@ -21,13 +21,8 @@ Item {
 
     ListModel { id: laserPingsModel }
 
-    onTurnKeyChanged: {
-        if (turnKey === "") return
-        const mine = turnKey === "host"
-        edge.sweep(mine ? mineColor : theirsColor)
-        toast.show(mine ? qsTr("Tu turno") : qsTr("Turno de %1").arg(duo.guestChar || root.guestLabel),
-            "", mine ? mineColor : theirsColor)
-    }
+    // Turn changes are only the edge light: no text over the game, so nobody is pulled out of it.
+    onTurnKeyChanged: if (turnKey !== "") edge.sweep(turnKey === "host" ? mineColor : theirsColor)
 
     Connections {
         target: root.duo
@@ -36,10 +31,6 @@ Item {
             laserPingsModel.append({
                 nx: x, ny: y, pingColor: color, pingLabel: label, createdAt: Date.now()
             })
-        }
-        function onBannerChanged() {
-            if (root.duo && root.duo.bannerMessage.length > 0)
-                toast.show(root.duo.bannerMessage, "", root.duo.bannerAccent || root.mineColor, 3200)
         }
         function onStateChanged() { root.syncPresence() }
     }
