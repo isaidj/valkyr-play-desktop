@@ -146,6 +146,9 @@ pub enum DuoHostCommand {
         color: String,
         label: String,
     },
+    /// Stream handoff ("pasar la transmisión original"): a `stream_handoff` message for the guest,
+    /// see [`crate::handoff`]. Sent as-is over the control channel.
+    StreamHandoff(Value),
 }
 
 enum SignalingSocket {
@@ -809,6 +812,11 @@ fn run_duo_host_loop(
                             rtt_ms,
                             rtc_host.as_ref().is_some_and(|r| r.is_data_channel_open()),
                         );
+                    }
+                }
+                Ok(DuoHostCommand::StreamHandoff(payload)) => {
+                    if guest_connected {
+                        send_duo_control(signaling, &mut rtc_host, &payload);
                     }
                 }
                 Ok(DuoHostCommand::Cursor(data)) => {

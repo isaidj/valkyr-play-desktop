@@ -56,7 +56,7 @@ FocusScope {
     }
 
     // Focus order; side-by-side buttons share a navRow.
-    readonly property var navItems: [backBtn, acceptRequestRow, declineRequestRow, turnRow, diceRow, laserRow,
+    readonly property var navItems: [backBtn, acceptRequestRow, declineRequestRow, turnRow, passStreamRow, diceRow, laserRow,
         avatarButton, hostNameField, createRow, internetButton, lanButton, relayField,
         relayModeButton, copilotModeButton, player2ModeButton,
         copyInviteRow, copyLinkRow, copyCodeRow, videoRow, kbmRow, closeRoomRow]
@@ -303,6 +303,25 @@ FocusScope {
                 subtitle: root.duo.turn === "guest" ? qsTr("Ahora juega %1").arg(root.guestLabel) : qsTr("Ahora juegas tú")
                 shortcutText: "Ctrl+Shift+R"
                 onClicked: root.duo.toggleTurn()
+            }
+            DuoMenuRow {
+                id: passStreamRow
+                objectName: "duoPassStreamRow"
+                // The other computer runs the app with the same GeForce NOW account signed in.
+                visible: Boolean(root.duo.active && root.duo.guestConnected && root.duo.peerCanHoldStream)
+                enabled: ShellStore.duoHandoff.canPass
+                glyph: "video"
+                title: root.duo.streamOwner
+                    ? qsTr("Pasar la transmisión original a %1").arg(root.guestLabel)
+                    : qsTr("Devolver la transmisión original a %1").arg(root.guestLabel)
+                subtitle: ShellStore.duoHandoff.busy ? qsTr("Cambiando…")
+                    : root.duo.streamOwner
+                        ? qsTr("Recibe NVIDIA directo; tú sigues de anfitrión y te llega su retransmisión")
+                        : qsTr("La partida vuelve a su equipo; tú vuelves a ver su retransmisión")
+                onClicked: {
+                    if (ShellStore.duoHandoff.pass())
+                        root.resumeRequested()
+                }
             }
             DuoMenuRow {
                 id: diceRow

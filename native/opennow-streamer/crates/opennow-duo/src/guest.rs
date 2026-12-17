@@ -273,6 +273,8 @@ pub enum DuoGuestCommand {
         color: String,
         label: String,
     },
+    /// Stream handoff message for the host, see [`crate::handoff`].
+    StreamHandoff(serde_json::Value),
 }
 
 pub struct ValkyrDuoGuestManager {
@@ -824,6 +826,9 @@ fn run_duo_guest_loop(
                             "reason": reason,
                         }),
                     );
+                }
+                Ok(DuoGuestCommand::StreamHandoff(payload)) => {
+                    send_guest_control(&mut ws, &mut rtc_guest, &payload);
                 }
                 Ok(DuoGuestCommand::Dice(raw)) => {
                     if let Some(msg) = crate::dice::guest_command_message(&raw) {
@@ -1524,6 +1529,11 @@ fn handle_host_message(
                 "label": label,
                 "sender": "host",
             }));
+        }
+        crate::handoff::HANDOFF_MESSAGE_TYPE => {
+            if let Some(ev) = crate::handoff::ui_event(msg, "valkyr-duo-guest-event") {
+                emit_event(ev);
+            }
         }
         "host_caps" => {
             if msg.get("inputChannel").and_then(Value::as_u64)

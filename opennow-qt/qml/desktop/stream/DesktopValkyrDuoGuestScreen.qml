@@ -910,7 +910,7 @@ FocusScope {
         visible: root.showMenu && root.inSession
         z: 70
         color: "#99000000"
-        readonly property var navItems: [resumeRow, turnActionRow, diceActionRow, laserActionRow,
+        readonly property var navItems: [resumeRow, turnActionRow, takeStreamRow, diceActionRow, laserActionRow,
             statsActionRow, pointerActionRow, leaveActionRow]
         onVisibleChanged: if (visible) {
             if (!AppController.reducedMotion) menuOpenAnimation.restart()
@@ -1009,6 +1009,23 @@ FocusScope {
                     shortcutText: "Ctrl+Shift+R"
                     onClicked: {
                         root.turnAction()
+                        root.closeMenu()
+                    }
+                }
+                DuoMenuRow {
+                    id: takeStreamRow
+                    objectName: "duoGuestTakeStreamRow"
+                    // Only the owner asks for the stream back; it comes as a normal stream on
+                    // this computer and the other side goes back to watching the retransmission.
+                    visible: Boolean(root.duo && root.duo.streamOwner && root.duo.guestHostConnected
+                        && root.duo.peerCanHoldStream)
+                    enabled: ShellStore.duoHandoff.canRequest
+                    glyph: "video"
+                    title: qsTr("Retomar la transmisión original")
+                    subtitle: ShellStore.duoHandoff.busy ? qsTr("Cambiando…")
+                        : qsTr("Vuelve a tu equipo; %1 recibe tu retransmisión").arg(root.hostLabel)
+                    onClicked: {
+                        ShellStore.duoHandoff.request()
                         root.closeMenu()
                     }
                 }

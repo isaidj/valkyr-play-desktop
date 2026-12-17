@@ -42,6 +42,12 @@ QtObject {
         onLibraryRefreshFinished: (complete, message) => accountServicesOwner.libraryRefreshFinished(complete, message)
     }
 
+    // Valkyr Duo: move the original GeForce NOW stream between the two computers and back.
+    property DuoStreamHandoffState duoHandoff: DuoStreamHandoffState {
+        shell: root
+        coreClient: CoreClient
+    }
+
     property ArtworkState artworkOwnerState: ArtworkState {
         id: artworkOwner
         coreClient: CoreClient
@@ -2158,6 +2164,36 @@ QtObject {
         }
     }
 
+    // Duo handoff, holder side: let go of the stream without ending the cloud game (the other
+    // computer claims it next). Same native stop as a reconnect, then forget the session here.
+    function detachStreamForDuoHandoff() {
+        if (!activeSession)
+            return false
+        cancelSessionRecovery()
+        streamPollTimer.stop()
+        stopNativeStreamer("Valkyr Duo: stream handed to the other computer", true)
+        acceptStreamingSession(null)
+        AppController.showOverlay("")
+        if (AppController.route === "stream" || AppController.route === "inserting")
+            AppController.navigateFromLastPrimary("game-detail")
+        return true
+    }
+
+    // Duo handoff, receiving side (or taking our own game back): claim a session found by
+    // session.remote.list, exactly like "resume your running game".
+    function claimSessionForDuoHandoff(session, progressMessage) {
+        if (!session || activeSession || sessionClaimRequestId !== "")
+            return false
+        if (String(session.sessionId) === nativeEndedSessionId)
+            nativeEndedSessionId = ""
+        selectGameForSession(session)
+        conflictSession = session
+        conflictSessionNeedsRefresh = false
+        AppController.navigate("inserting")
+        claimConflictingSession(progressMessage)
+        return true
+    }
+
     function claimConflictingSession(progressMessage) {
         streamState = "resuming"
         streamMessage = progressMessage
@@ -2691,6 +2727,11 @@ QtObject {
     }
 
     function recoverStreamingSession(reason) {
+        // The stream is moving to the other Duo computer; reclaiming it here would pull it back.
+        if (duoHandoff.suppressRecovery) {
+            detachStreamForDuoHandoff()
+            return
+        }
         if (!activeSession || sessionClaimRequestId !== "" || recoveryDiscoveryRequestId !== ""
                 || streamerStopRequestId !== "" || sessionStopIntentId === String(activeSession.sessionId))
             return

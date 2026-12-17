@@ -13,6 +13,8 @@
 #include <QDateTime>
 #include <QSettings>
 #include <QUrl>
+#include <QRandomGenerator>
+#include <QSysInfo>
 
 #include <algorithm>
 
@@ -328,6 +330,10 @@ bool ValkyrDuoController::sendGuestCommand(const QJsonObject &payload)
 bool ValkyrDuoController::startHost(const QString &gameTitle, bool useCloudRelay)
 {
     setError({});
+    if (!m_handoffSwap && !m_streamOwner) {
+        m_streamOwner = true;
+        emit handoffStateChanged();
+    }
     const QString effectiveRelay = useCloudRelay ? m_relayUrl : u"lan"_s;
     if (useCloudRelay && effectiveRelay.isEmpty()) {
         setError(u"Configura primero la URL de tu servidor Cloudflare Relay o usa modo Red Local / Tailscale."_s);
@@ -516,6 +522,10 @@ bool ValkyrDuoController::joinGuest(const QString &codeOrInvite, bool controller
         return false;
     }
     setError({});
+    if (!m_handoffSwap && m_streamOwner) {
+        m_streamOwner = false;
+        emit handoffStateChanged();
+    }
     m_guestScreenOpen = true;
     m_guestConnecting = true;
     m_guestHasVideo = false;
@@ -716,6 +726,12 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
         m_guestCanControl = event.value(u"canControl"_s).toBool(false);
         m_guestHasVideo = event.value(u"hasVideo"_s).toBool(false);
         m_guestTransportPath = event.value(u"transportPath"_s).toString(u"wss"_s);
+        if (!m_guestHostConnected || !m_guestActive) {
+            m_sentGuestCaps = false;
+            setPeerCanHoldStream(false);
+        } else if (!m_sentGuestCaps && m_guestTransportPath == u"p2p"_s) {
+            sendHandoffCaps(u"guest"_s);
+        }
         if (m_guestActive && m_guestHostConnected) {
             m_guestWasActive = true;
             m_guestUserLeft = false;
@@ -733,6 +749,12 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
             emit guestRttChanged();
         }
         emit guestStateChanged();
+    } else if (kind == u"stream-handoff"_s) {
+        const auto data = event.value(u"data"_s).toObject();
+        if (data.value(u"op"_s).toString() == u"caps"_s)
+            setPeerCanHoldStream(data.value(u"canHold"_s).toBool(false));
+        else
+            emit streamHandoffReceived(data.toVariantMap(), u"guest"_s);
     } else if (kind == u"rtt"_s) {
         m_guestRttMs = event.value(u"rttMs"_s).toInt(-1);
         emit guestRttChanged();
@@ -831,6 +853,12 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
             emit rttChanged();
         }
         emit stateChanged();
+        if (!m_active || !m_guestConnected) {
+            m_sentHostCaps = false;
+            setPeerCanHoldStream(false);
+        } else if (!m_sentHostCaps && m_transportPath == u"p2p"_s) {
+            sendHandoffCaps(u"host"_s);
+        }
 
         if (!prevConnected && m_guestConnected) {
             showBanner(u"%1 se unió a Valkyr Duo"_s.arg(
@@ -852,6 +880,11 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         emit rttChanged();
     } else if (kind == u"control-request"_s) {
         const auto name = event.value(u"guestName"_s).toString(u"Invitado"_s);
+        if (!m_streamOwner) {
+            // We only hold the stream for the owner (it moved here): their request is an order.
+            respondControlRequest(true);
+            return;
+        }
         m_pendingRequestMessage = u"%1 pide el mando"_s.arg(name);
         m_requestTimer.start();
         emit pendingRequestChanged();
@@ -863,6 +896,12 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         emit stateChanged();
         const auto name = event.value(u"guestName"_s).toString(u"Invitado"_s);
         showBanner(u"¡Sálvame! %1 te devolvió el mando al instante"_s.arg(name), u"#FF3B5C"_s);
+    } else if (kind == u"stream-handoff"_s) {
+        const auto data = event.value(u"data"_s).toObject();
+        if (data.value(u"op"_s).toString() == u"caps"_s)
+            setPeerCanHoldStream(data.value(u"canHold"_s).toBool(false));
+        else
+            emit streamHandoffReceived(data.toVariantMap(), u"host"_s);
     } else if (kind == u"dice"_s) {
         handleDiceEvent(event, u"host"_s);
     } else if (kind == u"laser-ping"_s) {
@@ -889,4 +928,108 @@ void ValkyrDuoController::setError(const QString &error)
         return;
     m_lastError = error;
     emit errorChanged();
+}
+
+// ---- Stream handoff ("pasar la transmisión original") ----------------------------------------
+
+void ValkyrDuoController::setPeerCanHoldStream(bool value)
+{
+    if (m_peerCanHoldStream == value)
+        return;
+    m_peerCanHoldStream = value;
+    emit handoffStateChanged();
+}
+
+void ValkyrDuoController::sendHandoffCaps(const QString &role)
+{
+    // Only the desktop app can claim a GeForce NOW session today, so every desktop peer says so;
+    // the web and Android guests never send caps and the option stays hidden for them.
+    QJsonObject cmd{
+        {u"action"_s, u"stream-handoff"_s},
+        {u"op"_s, u"caps"_s},
+        {u"canHold"_s, true},
+        {u"platform"_s, QSysInfo::productType()},
+    };
+    const bool sent = role == u"host"_s ? sendDuoCommand(cmd) : sendGuestCommand(cmd);
+    if (role == u"host"_s)
+        m_sentHostCaps = sent;
+    else
+        m_sentGuestCaps = sent;
+}
+
+bool ValkyrDuoController::sendStreamHandoff(const QVariantMap &message)
+{
+    auto cmd = QJsonObject::fromVariantMap(message);
+    cmd.insert(u"action"_s, u"stream-handoff"_s);
+    if (m_active)
+        return sendDuoCommand(cmd);
+    if (m_guestActive)
+        return sendGuestCommand(cmd);
+    return false;
+}
+
+QString ValkyrDuoController::newRoomCode() const
+{
+    static constexpr char alphabet[] = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    QString code;
+    for (int i = 0; i < 6; ++i)
+        code.append(QChar::fromLatin1(
+            alphabet[QRandomGenerator::system()->bounded(int(sizeof(alphabet) - 1))]));
+    return code;
+}
+
+void ValkyrDuoController::showHandoffBanner(const QString &message, const QString &accent)
+{
+    showBanner(message, accent.isEmpty() ? u"#38BDF8"_s : accent);
+}
+
+bool ValkyrDuoController::startHostForHandoff(const QVariantMap &offer)
+{
+    if (m_relayUrl.isEmpty()) {
+        setError(u"Para pasar la transmisión hace falta el relay en la nube."_s);
+        return false;
+    }
+    // Same people, same turn: "host"/"guest" are relative to who hosts, so they flip.
+    const auto flip = [](const QString &side) {
+        return side == u"guest"_s ? u"host"_s : u"guest"_s;
+    };
+    const auto mode = offer.value(u"mode"_s).toString();
+    if (!mode.isEmpty())
+        m_mode = mode;
+    m_hostChar = offer.value(u"guestChar"_s).toString();
+    m_guestChar = offer.value(u"hostChar"_s).toString();
+    m_handoffSwap = true;
+    QJsonObject cmd{
+        {u"action"_s, u"start"_s},
+        {u"relayUrl"_s, m_relayUrl},
+        {u"roomCode"_s, offer.value(u"roomCode"_s).toString()},
+        {u"hostName"_s, m_streamOwner ? m_hostName : m_guestNickname},
+        {u"hostAvatar"_s, m_myAvatar},
+        {u"gameTitle"_s, offer.value(u"gameTitle"_s).toString()},
+        {u"hostChar"_s, m_hostChar},
+        {u"guestChar"_s, m_guestChar},
+        {u"mode"_s, m_mode},
+        {u"videoMode"_s, m_videoMode},
+        {u"allowGuestKbMouse"_s, true},
+    };
+    const bool ok = sendDuoCommand(cmd);
+    m_handoffSwap = false;
+    const auto turn = offer.value(u"turn"_s).toString();
+    if (ok && !turn.isEmpty())
+        sendDuoCommand(QJsonObject{{u"action"_s, u"set-turn"_s}, {u"turn"_s, flip(turn)}});
+    return ok;
+}
+
+bool ValkyrDuoController::joinGuestForHandoff(const QString &roomCode)
+{
+    m_guestUserLeft = false;
+    m_handoffSwap = true;
+    // Join under the name this person had as host, so the other side still sees the same name.
+    const auto savedNick = m_guestNickname;
+    if (m_streamOwner)
+        m_guestNickname = m_hostName;
+    const bool ok = joinGuest(roomCode, false);
+    m_guestNickname = savedNick;
+    m_handoffSwap = false;
+    return ok;
 }

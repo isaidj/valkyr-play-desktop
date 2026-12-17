@@ -73,6 +73,11 @@ class ValkyrDuoController final : public QObject
     // Dice round ("who plays?") open on this side; role is "host" or "guest".
     Q_PROPERTY(bool diceOpen READ diceOpen NOTIFY diceOpenChanged)
     Q_PROPERTY(QString diceRole READ diceRole NOTIFY diceOpenChanged)
+    // Stream handoff ("pasar la transmisión original"): the other side told us it can hold the
+    // GeForce NOW stream itself (desktop app signed in), and whether this side owns the Duo
+    // session (the person who started it stays its owner after the stream moves).
+    Q_PROPERTY(bool peerCanHoldStream READ peerCanHoldStream NOTIFY handoffStateChanged)
+    Q_PROPERTY(bool streamOwner READ streamOwner NOTIFY handoffStateChanged)
 
 public:
     explicit ValkyrDuoController(NativeStreamRuntime *runtime = nullptr,
@@ -132,6 +137,8 @@ public:
     [[nodiscard]] int guestRttMs() const { return m_guestRttMs; }
     [[nodiscard]] bool diceOpen() const { return m_diceOpen; }
     [[nodiscard]] QString diceRole() const { return m_diceRole; }
+    [[nodiscard]] bool peerCanHoldStream() const { return m_peerCanHoldStream; }
+    [[nodiscard]] bool streamOwner() const { return m_streamOwner; }
 
     Q_INVOKABLE void setRelayUrl(const QString &url);
     Q_INVOKABLE void setHostName(const QString &name);
@@ -173,6 +180,15 @@ public:
     Q_INVOKABLE bool diceCommand(const QVariantMap &command);
     Q_INVOKABLE void hideDiceLocally();
 
+    // Stream handoff. sendStreamHandoff goes to the peer through whichever side is active
+    // (host or guest); the other two start a Duo session for the swapped roles without
+    // touching the owner flag.
+    Q_INVOKABLE bool sendStreamHandoff(const QVariantMap &message);
+    Q_INVOKABLE bool startHostForHandoff(const QVariantMap &offer);
+    Q_INVOKABLE bool joinGuestForHandoff(const QString &roomCode);
+    Q_INVOKABLE QString newRoomCode() const;
+    Q_INVOKABLE void showHandoffBanner(const QString &message, const QString &accent);
+
 signals:
     void stateChanged();
     void rttChanged();
@@ -189,6 +205,9 @@ signals:
                            const QString &label, const QString &sender);
     /// The host's game cursor (raw GFN cursor message) for the guest's video surface.
     void guestCursorReceived(const QByteArray &bytes);
+    void handoffStateChanged();
+    /// A `stream_handoff` message from the peer; role is "host" (we are hosting) or "guest".
+    void streamHandoffReceived(const QVariantMap &message, const QString &role);
 
 private slots:
     void handleStreamerEvent(const QJsonObject &event);
@@ -276,4 +295,11 @@ private:
     int m_guestRttMs = -1;
     bool m_diceOpen = false;
     QString m_diceRole;
+    bool m_peerCanHoldStream = false;
+    bool m_streamOwner = true;
+    bool m_handoffSwap = false;
+    bool m_sentGuestCaps = false;
+    bool m_sentHostCaps = false;
+    void setPeerCanHoldStream(bool value);
+    void sendHandoffCaps(const QString &role);
 };

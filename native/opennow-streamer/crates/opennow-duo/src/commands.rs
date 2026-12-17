@@ -167,6 +167,13 @@ pub fn handle_host_command(duo: &mut ValkyrDuoHostManager, raw: &Value) -> Value
                 json!({ "ok": ok, "accepted": accepted }),
             )
         }
+        "stream-handoff" => match crate::handoff::wire_message(raw) {
+            Some(msg) => {
+                let ok = duo.send_command(DuoHostCommand::StreamHandoff(msg));
+                duo_reply(id, "valkyr-duo-updated", json!({ "ok": ok }))
+            }
+            None => error(id, "invalid-duo-handoff", "Invalid stream handoff message"),
+        },
         "dice" => {
             let ok = duo.send_command(DuoHostCommand::Dice(raw.clone()));
             duo_reply(id, "valkyr-duo-updated", json!({ "ok": ok }))
@@ -258,6 +265,13 @@ pub fn handle_guest_command(
             let ok = duo_guest.send_command(DuoGuestCommand::PanicHandoff { reason });
             duo_reply(id, "valkyr-duo-guest-updated", json!({ "ok": ok }))
         }
+        "stream-handoff" => match crate::handoff::wire_message(raw) {
+            Some(msg) => {
+                let ok = duo_guest.send_command(DuoGuestCommand::StreamHandoff(msg));
+                duo_reply(id, "valkyr-duo-guest-updated", json!({ "ok": ok }))
+            }
+            None => error(id, "invalid-duo-guest-handoff", "Invalid stream handoff message"),
+        },
         "dice" => {
             let ok = duo_guest.send_command(DuoGuestCommand::Dice(raw.clone()));
             duo_reply(id, "valkyr-duo-guest-updated", json!({ "ok": ok }))
