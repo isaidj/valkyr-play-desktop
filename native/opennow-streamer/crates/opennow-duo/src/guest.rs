@@ -460,7 +460,8 @@ fn send_guest_control(
         && ["buttons", "lt", "rt", "lx", "ly", "rx", "ry"]
             .iter()
             .all(|k| payload.get(*k).and_then(Value::as_i64).unwrap_or(0) == 0);
-    let continuous = matches!(kind, "gamepad" | "mouse_rel" | "kbm_hold") && !neutral_pad;
+    let continuous =
+        matches!(kind, "gamepad" | "mouse_rel" | "mouse_abs" | "kbm_hold") && !neutral_pad;
     let mut payload = payload.clone();
     if kind == "gamepad" {
         payload["seq"] = json!(GAMEPAD_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1);
@@ -612,6 +613,18 @@ pub(crate) fn captured_input_to_duo_json(
             "type": "mouse_rel",
             "dx": delta_x,
             "dy": delta_y,
+        })),
+        CapturedInput::MouseAbsolute {
+            x,
+            y,
+            width,
+            height,
+        } if allow_kb_mouse => Some(json!({
+            "type": "mouse_abs",
+            "x": x,
+            "y": y,
+            "w": width,
+            "h": height,
         })),
         CapturedInput::MouseButton { button, pressed } if allow_kb_mouse => Some(json!({
             "type": "mouse_btn",
@@ -1136,6 +1149,7 @@ fn run_duo_guest_loop(
         let mut mouse_dx: i32 = 0;
         let mut mouse_dy: i32 = 0;
         let mut latest_pad: Option<DuoGamepadState> = None;
+        let mut latest_abs: Option<Value> = None;
 
         while let Some(captured) = captured_input.take() {
             if !can_control {
@@ -1162,6 +1176,9 @@ fn run_duo_guest_loop(
                         right_stick_y,
                     });
                 }
+                CapturedInput::MouseAbsolute { .. } => {
+                    latest_abs = captured_input_to_duo_json(&captured, state.allow_guest_kb_mouse);
+                }
                 CapturedInput::MouseMove { delta_x, delta_y } => {
                     if state.allow_guest_kb_mouse {
                         mouse_dx += i32::from(delta_x);
@@ -1181,6 +1198,9 @@ fn run_duo_guest_loop(
 
         let now = Instant::now();
         if can_control {
+            if let Some(abs) = latest_abs.take() {
+                send_guest_control(&mut ws, &mut rtc_guest, &abs);
+            }
             if mouse_dx != 0 || mouse_dy != 0 {
                 let dx = mouse_dx.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
                 let dy = mouse_dy.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
@@ -1465,6 +1485,15 @@ fn handle_host_message(
                 "accepted": accepted,
             }));
         }
+        "cursor" => {
+            if let Some(data) = msg.get("data").and_then(Value::as_str) {
+                emit_event(json!({
+                    "type": "valkyr-duo-guest-event",
+                    "event": "cursor",
+                    "data": data,
+                }));
+            }
+        }
         "laser_ping" => {
             let x = msg
                 .get("x")
@@ -1651,5 +1680,33 @@ mod tests {
                 "down": true,
             }))
         );
+        let abs = CapturedInput::MouseAbsolute {
+            x: 960,
+            y: 540,
+            width: 1920,
+            height: 1080,
+        };
+        assert_eq!(captured_input_to_duo_json(&abs, false), None);
+        assert_eq!(
+            captured_input_to_duo_json(&abs, true),
+            Some(json!({ "type": "mouse_abs", "x": 960, "y": 540, "w": 1920, "h": 1080 }))
+        );
+        let mut held = GuestHeldKbm::default();
+        held.note(&key);
+        held.note(&CapturedInput::MouseButton {
+            button: 4,
+            pressed: true,
+        });
+        assert!(!held.is_empty());
+        held.note(&CapturedInput::Key {
+            virtual_key: 0x57,
+            modifiers: 0,
+            pressed: false,
+        });
+        held.note(&CapturedInput::MouseButton {
+            button: 4,
+            pressed: false,
+        });
+        assert!(held.is_empty());
     }
 }

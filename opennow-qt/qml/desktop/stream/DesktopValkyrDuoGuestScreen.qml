@@ -17,6 +17,60 @@ FocusScope {
     focus: visible
 
     property bool showOptions: false
+
+    // ---- Keyboard & mouse in the session (like a normal stream) ----
+    // Ctrl+G opens the Duo menu (and frees the mouse), F8 frees/locks the mouse, Ctrl+N shows stats.
+    property bool showMenu: false
+    property bool showStats: false
+    property bool pointerLockWanted: true
+    readonly property bool kbmAllowed: Boolean(duo && duo.guestAllowKbMouse)
+    readonly property bool overlayOpen: showMenu || confirmLeave
+    readonly property string shortcutPointer: String(ShellStore.settings.shortcutTogglePointerLock ?? "F8")
+    readonly property string shortcutStats: String(ShellStore.settings.shortcutToggleStats ?? "Ctrl+N")
+    readonly property string shortcutMenu: "Ctrl+G"
+
+    function guestShortcutBindings() {
+        return {
+            "guide": [root.shortcutMenu],
+            "toggle-pointer-lock": [root.shortcutPointer],
+            "toggle-stats": [root.shortcutStats],
+            "request-exit": [String(ShellStore.settings.shortcutStopStream ?? "Ctrl+Shift+Q")]
+        }
+    }
+
+    function applyGuestShortcut(action) {
+        if (action === "guide") {
+            root.showMenu = !root.showMenu
+            if (!root.showMenu) Qt.callLater(root.restoreVideoFocus)
+        } else if (action === "toggle-stats") {
+            root.showStats = !root.showStats
+        } else if (action === "toggle-pointer-lock") {
+            if (Qt.platform.os === "osx") {
+                root.pointerLockWanted = !root.pointerLockWanted
+            } else if (videoLoader.item) {
+                videoLoader.item.togglePointerLock()
+            }
+            Qt.callLater(root.restoreVideoFocus)
+        } else if (action === "request-exit") {
+            root.confirmLeave = true
+        }
+    }
+
+    // While the menu or the leave card is open the stream lets go of the mouse; these keep the
+    // same shortcuts working there (the video surface handles them while it has the input).
+    Shortcut {
+        sequences: [root.shortcutMenu]
+        enabled: root.inSession && root.overlayOpen
+        onActivated: {
+            root.confirmLeave = false
+            root.applyGuestShortcut("guide")
+        }
+    }
+    Shortcut {
+        sequences: [root.shortcutStats]
+        enabled: root.inSession && root.overlayOpen
+        onActivated: root.applyGuestShortcut("toggle-stats")
+    }
     // The name is asked up front so the host sees who joined (it used to hide under "Opciones").
     readonly property bool nameReady: guestNickField.text.trim().length > 0
 
@@ -89,6 +143,9 @@ FocusScope {
                     Qt.callLater(root.restoreVideoFocus)
                 }
             }
+        }
+        function onGuestCursorReceived(bytes) {
+            if (videoLoader.item) videoLoader.item.applyRelayedCursor(bytes)
         }
         function onLaserModeChanged() {
             if (root.visible && root.duo && root.duo.guestActive && !root.duo.laserMode) {
@@ -598,9 +655,14 @@ FocusScope {
                 visible: true
                 enabled: true
                 focus: Boolean(root.duo && root.duo.guestActive && !root.duo.laserMode)
-                inputEnabled: Boolean(root.duo && root.duo.guestActive && root.duo.guestCanControl && !root.duo.laserMode)
+                inputEnabled: Boolean(root.duo && root.duo.guestActive && root.duo.guestCanControl
+                    && !root.duo.laserMode && !root.overlayOpen)
                 videoSize: Qt.size(1920, 1080)
+                // Without the host's permission keyboard/mouse would go nowhere: keep the cursor free.
                 macPointerLockEnabled: ShellStore.settings.macPointerLockEnabled !== false
+                    && root.kbmAllowed && root.pointerLockWanted
+                shortcutBindings: root.guestShortcutBindings()
+                onLocalShortcutRequested: action => root.applyGuestShortcut(action)
                 keyboardLayout: "en-US"
                 Component.onCompleted: {
                     forceActiveFocus()
@@ -1039,6 +1101,217 @@ FocusScope {
                 text: qsTr("Cancelar")
                 onClicked: if (root.duo) root.duo.cancelGuestReconnect()
             }
+        }
+    }
+
+    // ---- Duo menu (Ctrl+G): frees the mouse and gathers the session actions + shortcuts ----
+    component DuoMenuButton: Rectangle {
+        id: menuBtn
+        property string label: ""
+        property color accent: "#24FFFFFF"
+        signal activated()
+        width: parent ? parent.width : 0
+        height: DesktopTokens.px(38)
+        radius: DesktopTokens.px(10)
+        color: menuBtnArea.containsMouse ? Qt.lighter(menuBtn.accent, 1.3) : menuBtn.accent
+        Text {
+            anchors.centerIn: parent
+            text: menuBtn.label
+            color: "#F5F7FF"
+            font.family: DesktopTokens.bodyFont
+            font.pixelSize: DesktopTokens.px(13)
+            font.weight: Font.Bold
+        }
+        MouseArea {
+            id: menuBtnArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: menuBtn.activated()
+        }
+    }
+
+    Rectangle {
+        objectName: "duoGuestMenu"
+        anchors.fill: parent
+        visible: root.showMenu && root.inSession
+        z: 70
+        color: "#99000000"
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {
+                root.showMenu = false
+                Qt.callLater(root.restoreVideoFocus)
+            }
+        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(DesktopTokens.px(380), parent.width - DesktopTokens.px(40))
+            height: menuCol.implicitHeight + DesktopTokens.px(40)
+            radius: DesktopTokens.px(20)
+            color: "#161B2E"
+            border.width: 1
+            border.color: "#24FFFFFF"
+            MouseArea { anchors.fill: parent }
+            Column {
+                id: menuCol
+                anchors.centerIn: parent
+                width: parent.width - DesktopTokens.px(40)
+                spacing: DesktopTokens.px(8)
+                Text {
+                    text: qsTr("Menú Valkyr Duo")
+                    color: "#F5F7FF"
+                    font.family: DesktopTokens.displayFont
+                    font.pixelSize: DesktopTokens.px(18)
+                    font.weight: Font.Black
+                }
+                DuoMenuButton {
+                    label: qsTr("Volver al juego")
+                    accent: "#5510B981"
+                    onActivated: {
+                        root.showMenu = false
+                        Qt.callLater(root.restoreVideoFocus)
+                    }
+                }
+                DuoMenuButton {
+                    visible: Boolean(root.duo && root.duo.guestHostConnected
+                        && root.duo.guestMode === "relay" && !root.duo.guestCanControl)
+                    label: root.duo && root.duo.guestPendingRequest ? qsTr("Pidiendo el mando...") : qsTr("Pedir mando")
+                    accent: "#5538BDF8"
+                    onActivated: if (root.duo && !root.duo.guestPendingRequest) root.duo.guestRequestControl()
+                }
+                DuoMenuButton {
+                    visible: Boolean(root.duo && root.duo.guestHostConnected
+                        && root.duo.guestMode === "relay" && root.duo.guestCanControl)
+                    label: qsTr("¡Sálvame! (devolver el mando)")
+                    accent: "#AAFF3B5C"
+                    onActivated: {
+                        if (root.duo) root.duo.guestPanicHandoff()
+                        root.showMenu = false
+                    }
+                }
+                DuoMenuButton {
+                    visible: Boolean(root.duo && root.duo.guestHostConnected)
+                    label: qsTr("Dados")
+                    accent: "#38FFD166"
+                    onActivated: {
+                        root.showMenu = false
+                        if (root.duo) root.duo.openDice()
+                    }
+                }
+                DuoMenuButton {
+                    label: root.showStats ? qsTr("Ocultar estadísticas") : qsTr("Ver estadísticas")
+                    onActivated: root.showStats = !root.showStats
+                }
+                DuoMenuButton {
+                    label: qsTr("Salir de la partida")
+                    accent: "#33FF3B5C"
+                    onActivated: {
+                        root.showMenu = false
+                        root.confirmLeave = true
+                    }
+                }
+                Text {
+                    width: parent.width
+                    topPadding: DesktopTokens.px(6)
+                    wrapMode: Text.WordWrap
+                    color: "#98A2BD"
+                    font.family: DesktopTokens.bodyFont
+                    font.pixelSize: DesktopTokens.px(11)
+                    text: qsTr("%1 menú · %2 soltar / atrapar el mouse · %3 estadísticas")
+                        .arg(root.shortcutMenu).arg(root.shortcutPointer).arg(root.shortcutStats)
+                        + (root.kbmAllowed ? ""
+                            : "\n" + qsTr("El anfitrión no activó «Permitir teclado y ratón»: puedes jugar con mando."))
+                }
+            }
+        }
+    }
+
+    // ---- Stats (Ctrl+N): heads-up card, does not take the input ----
+    Rectangle {
+        objectName: "duoGuestStats"
+        visible: root.showStats && root.inSession
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.margins: DesktopTokens.px(16)
+        z: 60
+        width: statsCol.implicitWidth + DesktopTokens.px(24)
+        height: statsCol.implicitHeight + DesktopTokens.px(20)
+        radius: DesktopTokens.px(12)
+        color: "#D90C101C"
+        border.width: 1
+        border.color: "#26FFFFFF"
+        Column {
+            id: statsCol
+            anchors.centerIn: parent
+            spacing: DesktopTokens.px(3)
+            Repeater {
+                model: root.duo ? [
+                    qsTr("Ping al anfitrión: %1").arg(root.duo.guestRttMs > 0 ? root.duo.guestRttMs + " ms" : "—"),
+                    qsTr("Ruta: %1").arg(String(root.duo.guestTransportPath || "").toUpperCase()),
+                    qsTr("Modo: %1 · turno: %2").arg(root.duo.guestMode).arg(root.duo.guestTurn),
+                    qsTr("Video: %1").arg(root.duo.guestControllerOnly ? qsTr("solo mando")
+                        : root.duo.guestHasVideo ? qsTr("recibiendo") : qsTr("esperando")),
+                    qsTr("Teclado y ratón: %1").arg(!root.kbmAllowed ? qsTr("no permitido por el anfitrión")
+                        : !root.duo.guestCanControl ? qsTr("permitido, esperando tu turno")
+                        : videoLoader.item && videoLoader.item.captureActive ? qsTr("activo") : qsTr("haz clic en el video")),
+                    qsTr("%1 oculta · %2 menú").arg(root.shortcutStats).arg(root.shortcutMenu)
+                ] : []
+                delegate: Text {
+                    required property string modelData
+                    text: modelData
+                    color: "#E6EAF5"
+                    font.family: Theme.monoFont
+                    font.pixelSize: DesktopTokens.px(11)
+                }
+            }
+        }
+    }
+
+    // ---- Short hint the first time the guest gets keyboard and mouse in a session ----
+    Rectangle {
+        id: kbmHint
+        objectName: "duoGuestKbmHint"
+        property bool shown: false
+        visible: shown && root.inSession && !root.overlayOpen
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: DesktopTokens.px(18)
+        anchors.horizontalCenter: parent.horizontalCenter
+        z: 55
+        width: kbmHintText.implicitWidth + DesktopTokens.px(28)
+        height: DesktopTokens.px(34)
+        radius: DesktopTokens.px(17)
+        color: "#D90C101C"
+        border.width: 1
+        border.color: root.kbmAllowed ? "#6610B981" : "#88F59E0B"
+        Text {
+            id: kbmHintText
+            anchors.centerIn: parent
+            color: "#F5F7FF"
+            font.family: DesktopTokens.bodyFont
+            font.pixelSize: DesktopTokens.px(12)
+            text: root.kbmAllowed
+                ? qsTr("Teclado y ratón activos · %1 suelta el mouse · %2 menú · %3 estadísticas")
+                    .arg(root.shortcutPointer).arg(root.shortcutMenu).arg(root.shortcutStats)
+                : qsTr("El anfitrión no activó «Permitir teclado y ratón» · juega con mando · %1 menú").arg(root.shortcutMenu)
+        }
+        Timer {
+            id: kbmHintTimer
+            interval: 7000
+            onTriggered: kbmHint.shown = false
+        }
+        function flash() {
+            shown = true
+            kbmHintTimer.restart()
+        }
+    }
+    readonly property bool kbmHintKey: Boolean(duo && duo.guestCanControl) && kbmAllowed
+    onKbmHintKeyChanged: if (inSession && duo && duo.guestCanControl) kbmHint.flash()
+    onInSessionChanged: {
+        if (!inSession) {
+            showMenu = false
+            showStats = false
+            pointerLockWanted = true
         }
     }
 

@@ -128,6 +128,8 @@ public:
     Q_INVOKABLE void requestFrame();
     Q_INVOKABLE void resynchronizeInput();
     Q_INVOKABLE void togglePointerLock();
+    /// Valkyr Duo guest: the host's game cursor, relayed (the guest has no GFN cursor channel).
+    Q_INVOKABLE void applyRelayedCursor(const QByteArray &bytes) { applyRemoteCursor(bytes); }
 
     [[nodiscard]] static QRect aspectFitRect(const QSize &videoSize,
                                               const QSize &targetSize);

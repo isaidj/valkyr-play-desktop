@@ -133,6 +133,14 @@ pub fn handle_host_command(duo: &mut ValkyrDuoHostManager, raw: &Value) -> Value
             });
             duo_reply(id, "valkyr-duo-updated", json!({ "ok": ok }))
         }
+        "cursor" => {
+            let data = raw.get("data").and_then(Value::as_str).unwrap_or("");
+            // Cursor images are small PNGs; anything huge is not a cursor.
+            let ok = !data.is_empty()
+                && data.len() <= 256 * 1024
+                && duo.send_command(DuoHostCommand::Cursor(data.to_owned()));
+            duo_reply(id, "valkyr-duo-updated", json!({ "ok": ok }))
+        }
         "set-allow-kb-mouse" => {
             let allow = raw.get("allow").and_then(Value::as_bool).unwrap_or(false);
             let ok = duo.send_command(DuoHostCommand::SetAllowGuestKbMouse(allow));

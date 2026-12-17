@@ -84,6 +84,17 @@ void ValkyrDuoController::setRuntime(NativeStreamRuntime *runtime)
                          this, &ValkyrDuoController::handleStreamerEvent);
         QObject::connect(m_runtime, &NativeStreamRuntime::responseReceived,
                          this, &ValkyrDuoController::handleStreamerResponse);
+        // The game's cursor goes to the guest too, so it can draw it and use absolute mouse in
+        // menus like a normal stream (the cursor is not part of the video).
+        QObject::connect(m_runtime, &NativeStreamRuntime::cursorUpdated, this,
+                         [this](const QByteArray &bytes) {
+            if (!m_active || bytes.size() < 2 || bytes.size() > 192 * 1024)
+                return;
+            sendDuoCommand(QJsonObject{
+                {u"action"_s, u"cursor"_s},
+                {u"data"_s, QString::fromLatin1(bytes.toBase64())},
+            });
+        });
     }
 }
 
@@ -744,6 +755,10 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
         }
     } else if (kind == u"dice"_s) {
         handleDiceEvent(event, u"guest"_s);
+    } else if (kind == u"cursor"_s) {
+        const auto bytes = QByteArray::fromBase64(event.value(u"data"_s).toString().toLatin1());
+        if (bytes.size() >= 2)
+            emit guestCursorReceived(bytes);
     } else if (kind == u"laser-ping"_s) {
         emit laserPingReceived(
             event.value(u"x"_s).toDouble(0.5),
@@ -805,7 +820,7 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         m_hostChar = event.value(u"hostChar"_s).toString();
         m_guestChar = event.value(u"guestChar"_s).toString();
         m_videoMode = event.value(u"videoMode"_s).toString(u"webrtc"_s);
-        m_allowGuestKbMouse = event.value(u"allowGuestKbMouse"_s).toBool();
+        m_allowGuestKbMouse = event.value(u"allowGuestKbMouse"_s).toBool(m_allowGuestKbMouse);
         if ((!m_active || !m_guestConnected) && m_diceRole == u"host"_s)
             hideDiceLocally();
         if (event.value(u"rttMs"_s).isDouble()) {

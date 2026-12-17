@@ -187,6 +187,8 @@ signals:
     void diceEvent(const QVariantMap &event);
     void laserPingReceived(double x, double y, const QString &color,
                            const QString &label, const QString &sender);
+    /// The host's game cursor (raw GFN cursor message) for the guest's video surface.
+    void guestCursorReceived(const QByteArray &bytes);
 
 private slots:
     void handleStreamerEvent(const QJsonObject &event);
@@ -224,7 +226,7 @@ private:
     QString m_hostChar;
     QString m_guestChar;
     QString m_videoMode = QStringLiteral("webrtc");
-    bool m_allowGuestKbMouse = false;
+    bool m_allowGuestKbMouse = true;
     int m_rttMs = -1;
     QString m_relayUrl;
     QString m_hostName = QStringLiteral("Anfitrión");

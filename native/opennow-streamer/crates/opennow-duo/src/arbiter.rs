@@ -587,6 +587,32 @@ impl DuoInputArbiter {
         Some(CapturedInput::MouseButton { button, pressed })
     }
 
+    /// Absolute pointer (the game shows its cursor); width/height are the guest's video size.
+    pub fn submit_guest_mouse_abs(
+        &self,
+        x: u16,
+        y: u16,
+        width: u16,
+        height: u16,
+    ) -> Option<CapturedInput> {
+        if !self.is_active() {
+            return None;
+        }
+        let s = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !s.allow_guest_kb_mouse || !s.can_guest_control() {
+            return None;
+        }
+        Some(CapturedInput::MouseAbsolute {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+
     pub fn submit_guest_mouse_wheel(&self, dx: i16, dy: i16) -> Option<CapturedInput> {
         if !self.is_active() {
             return None;

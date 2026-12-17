@@ -131,6 +131,9 @@ pub enum DuoHostCommand {
         guest_char: String,
     },
     SetAllowGuestKbMouse(bool),
+    /// The game's cursor as GFN sent it to the host (base64 of the cursor channel message), so the
+    /// guest can draw it and switch between relative and absolute mouse like a normal stream.
+    Cursor(String),
     SetVideoMode(String),
     RespondControlRequest {
         accepted: bool,
@@ -492,6 +495,8 @@ fn run_duo_host_loop(
         "webrtc".to_owned()
     };
     let mut allow_guest_kb_mouse = config.allow_guest_kb_mouse;
+    // Last cursor message from GFN, replayed to a guest that joins later.
+    let mut last_cursor: Option<String> = None;
     let mut guest_connected = false;
     let mut rtt_ms: Option<u64> = None;
     let mut rtc_host: Option<ValkyrDuoRtcHost> = None;
@@ -806,6 +811,16 @@ fn run_duo_host_loop(
                         );
                     }
                 }
+                Ok(DuoHostCommand::Cursor(data)) => {
+                    if guest_connected {
+                        send_duo_control(
+                            signaling,
+                            &mut rtc_host,
+                            &json!({ "type": "cursor", "data": data }),
+                        );
+                    }
+                    last_cursor = Some(data);
+                }
                 Ok(DuoHostCommand::SendLaserPing { x, y, color, label }) => {
                     let ping = json!({
                         "type": "laser_ping",
@@ -902,6 +917,9 @@ fn run_duo_host_loop(
                         "state": state_msg,
                     }));
                     signaling.send_json(&state_msg);
+                    if let Some(cursor) = &last_cursor {
+                        signaling.send_json(&json!({ "type": "cursor", "data": cursor }));
+                    }
                     if video_mode == "webrtc" {
                         start_webrtc_offer(is_lan, signaling, &mut rtc_host);
                     }
@@ -950,6 +968,9 @@ fn run_duo_host_loop(
                             allow_guest_kb_mouse,
                         );
                         signaling.send_json(&state_msg);
+                        if let Some(cursor) = &last_cursor {
+                            signaling.send_json(&json!({ "type": "cursor", "data": cursor }));
+                        }
                         if video_mode == "webrtc" {
                             start_webrtc_offer(is_lan, signaling, &mut rtc_host);
                         }
@@ -991,6 +1012,9 @@ fn run_duo_host_loop(
                             allow_guest_kb_mouse,
                         );
                         signaling.send_json(&state_msg);
+                        if let Some(cursor) = &last_cursor {
+                            signaling.send_json(&json!({ "type": "cursor", "data": cursor }));
+                        }
                         if video_mode == "webrtc" {
                             start_webrtc_offer(is_lan, signaling, &mut rtc_host);
                         }
@@ -1435,6 +1459,17 @@ fn handle_guest_control_message<F>(
                 .clamp(-32767, 32767) as i16;
             arbiter.note_guest_alive(now);
             if let Some(input) = arbiter.submit_guest_mouse_rel(dx, dy) {
+                submit_input(input);
+            }
+        }
+        "mouse_abs" => {
+            let field = |k: &str| msg.get(k).and_then(Value::as_u64).unwrap_or(0).min(65535) as u16;
+            let (x, y, width, height) = (field("x"), field("y"), field("w"), field("h"));
+            arbiter.note_guest_alive(now);
+            if width > 0
+                && height > 0
+                && let Some(input) = arbiter.submit_guest_mouse_abs(x, y, width, height)
+            {
                 submit_input(input);
             }
         }
