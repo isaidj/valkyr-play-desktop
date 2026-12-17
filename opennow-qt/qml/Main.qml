@@ -392,6 +392,7 @@ ApplicationWindow {
 
     function syncInputOwnership() {
         const duoGuestPlaying = typeof ValkyrDuo !== "undefined" && ValkyrDuo && ValkyrDuo.guestActive
+            && !ShellStore.duoGuestMenuOpen
         const shellOwnsInput = !duoGuestPlaying && (!window.active || AppController.route !== "stream"
             || (!window.desktopSurfaceActive && !window.consoleStreamReady)
             || (window.desktopSurfaceActive && !ShellStore.authRestorePending && !ShellStore.signedIn)
@@ -405,6 +406,10 @@ ApplicationWindow {
         target: typeof ValkyrDuo !== "undefined" ? ValkyrDuo : null
         ignoreUnknownSignals: true
         function onGuestStateChanged() { window.syncInputOwnership() }
+    }
+    Connections {
+        target: ShellStore
+        function onDuoGuestMenuOpenChanged() { window.syncInputOwnership() }
     }
 
     Binding {

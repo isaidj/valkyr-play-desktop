@@ -374,6 +374,12 @@ qt_add_qml_module(opennow-qt
         qml/desktop/stream/DesktopValkyrDuoOverlay.qml
         qml/desktop/stream/DesktopValkyrDuoPage.qml
         qml/desktop/stream/DuoAvatar.qml
+        qml/desktop/stream/DuoActionGlyph.qml
+        qml/desktop/stream/DuoEdgeGlow.qml
+        qml/desktop/stream/DuoLaserPings.qml
+        qml/desktop/stream/DuoMenuNav.js
+        qml/desktop/stream/DuoMenuRow.qml
+        qml/desktop/stream/DuoToast.qml
         qml/desktop/stream/DuoAvatarPicker.qml
         qml/desktop/stream/DuoAvatarCatalog.js
         qml/desktop/stream/DuoDiceSim.js

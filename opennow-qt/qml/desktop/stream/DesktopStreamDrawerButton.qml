@@ -4,9 +4,9 @@ import OpenNOW
 
 AbstractButton {
     id: control
-    property color fill: "#0FFFFFFF"
-    property color hoverFill: "#1FFFFFFF"
-    property color edge: "#17FFFFFF"
+    property color fill: DesktopTokens.raised
+    property color hoverFill: DesktopTokens.raisedStrong
+    property color edge: DesktopTokens.seamSoft
     property real radius: 12
     property string description: ""
     readonly property bool focusVisible: activeFocus && AppController.inputMode !== "pointer"

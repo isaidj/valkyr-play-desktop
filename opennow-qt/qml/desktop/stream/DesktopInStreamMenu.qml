@@ -187,9 +187,9 @@ FocusScope {
         height: 116
         radius: 14
         text: title
-        fill: checked ? "#147FD4FF" : "#0FFFFFFF"
-        hoverFill: checked ? "#1F7FD4FF" : "#1FFFFFFF"
-        edge: checked ? "#4D7FD4FF" : "#17FFFFFF"
+        fill: checked ? Qt.rgba(DesktopTokens.focus.r, DesktopTokens.focus.g, DesktopTokens.focus.b, Theme.lightMode ? 0.12 : 0.10) : DesktopTokens.raised
+        hoverFill: checked ? Qt.rgba(DesktopTokens.focus.r, DesktopTokens.focus.g, DesktopTokens.focus.b, Theme.lightMode ? 0.20 : 0.16) : DesktopTokens.raisedStrong
+        edge: checked ? Qt.rgba(DesktopTokens.focus.r, DesktopTokens.focus.g, DesktopTokens.focus.b, 0.40) : DesktopTokens.seamSoft
         Accessible.checkable: switchVisible
         Accessible.checked: checked
         onClicked: activated()
@@ -237,13 +237,13 @@ FocusScope {
         width: parent ? parent.width : 0
         height: subtitle !== "" ? 58 : 50
         text: title
-        fill: danger ? "#14FF8A80" : "#0FFFFFFF"
-        hoverFill: danger ? "#29FF8A80" : "#1FFFFFFF"
-        edge: danger ? "#40FF8A80" : "#17FFFFFF"
+        fill: danger ? (Theme.lightMode ? "#14B42318" : "#14FF8A80") : DesktopTokens.raised
+        hoverFill: danger ? (Theme.lightMode ? "#24B42318" : "#29FF8A80") : DesktopTokens.raisedStrong
+        edge: danger ? (Theme.lightMode ? "#4DB42318" : "#40FF8A80") : DesktopTokens.seamSoft
         Rectangle {
             x: 12; anchors.verticalCenter: parent.verticalCenter
             width: 30; height: 30; radius: 8
-            color: row.danger ? "#1FFF8A80" : "#12FFFFFF"
+            color: row.danger ? (Theme.lightMode ? "#1FB42318" : "#1FFF8A80") : DesktopTokens.raised
             DesktopGlyph { anchors.centerIn: parent; width: 16; height: 16; icon: row.glyph }
         }
         Column {
@@ -355,7 +355,7 @@ FocusScope {
         radius: 20
         color: Theme.lightMode ? Theme.shell : "#FC0A0E15"
         border.width: 1
-        border.color: "#24FFFFFF"
+        border.color: DesktopTokens.seam
         opacity: Math.min(1, reveal.progress * 1.6)
         clip: true
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
@@ -455,9 +455,9 @@ FocusScope {
                         width: parent.width
                         height: 68
                         radius: 14
-                        color: "#0AFFFFFF"
+                        color: DesktopTokens.raised
                         border.width: 1
-                        border.color: "#17FFFFFF"
+                        border.color: DesktopTokens.seamSoft
                         Rectangle {
                             id: statusBadge
                             anchors.right: parent.right
@@ -466,14 +466,14 @@ FocusScope {
                             width: statusText.implicitWidth + 20
                             height: 20
                             radius: 10
-                            color: root.streamerStatus === "STREAMING" ? "#1756E6A5" : "#17FFFFFF"
+                            color: root.streamerStatus === "STREAMING" ? "#1756E6A5" : DesktopTokens.raised
                             border.width: 1
-                            border.color: root.streamerStatus === "STREAMING" ? "#3856E6A5" : "#29FFFFFF"
+                            border.color: root.streamerStatus === "STREAMING" ? "#3856E6A5" : DesktopTokens.seam
                             Text {
                                 id: statusText
                                 anchors.centerIn: parent
                                 text: root.streamerStatus
-                                color: root.streamerStatus === "STREAMING" ? DesktopTokens.green : DesktopTokens.textMuted
+                                color: root.streamerStatus === "STREAMING" ? DesktopTokens.flightReady : DesktopTokens.textMuted
                                 font.family: DesktopTokens.monoFont
                                 font.pixelSize: 8
                                 font.weight: Font.Bold
@@ -555,26 +555,26 @@ FocusScope {
                         width: parent.width
                         height: 50
                         text: qsTr("Back to game")
-                        fill: "#F2FFFFFF"
-                        hoverFill: "#FFFFFFFF"
+                        fill: Theme.face
+                        hoverFill: Qt.lighter(Theme.face, Theme.lightMode ? 1.6 : 0.92)
                         edge: "transparent"
                         onClicked: root.runAction("resume")
                         DesktopGlyph { x: 16; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; icon: "desktop-play.svg" }
                         Text {
                             x: 42; anchors.verticalCenter: parent.verticalCenter
                             text: backButton.text
-                            color: "#0B0F1A"
+                            color: Theme.faceText
                             font.family: DesktopTokens.bodyFont; font.pixelSize: 14; font.weight: Font.Bold
                         }
                         KeyboardGlyph {
                             visible: !root.controllerHints
                             anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
-                            shortcut: "Esc"; keySize: 18; ink: "#0B0F1A"
+                            shortcut: "Esc"; keySize: 18; ink: Theme.faceText
                         }
                         ControllerGlyph {
                             visible: root.controllerHints
                             anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
-                            glyph: "B"; label: ""; glyphSize: 18; spacing: 0; glyphColor: "#0B0F1A"
+                            glyph: "B"; label: ""; glyphSize: 18; spacing: 0; glyphColor: Theme.faceText
                         }
                     }
 
@@ -650,15 +650,20 @@ FocusScope {
                         objectName: "streamValkyrDuoRow"
                         glyph: "desktop-coop.svg"
                         title: "Valkyr Duo"
-                        subtitle: (root.duoCtrl && root.duoCtrl.active)
-                            ? (root.duoCtrl.guestConnected
-                                ? qsTr("En vivo con %1 · %2").arg(root.duoCtrl.guestName || qsTr("Invitado")).arg(root.duoCtrl.mode.toUpperCase())
-                                : qsTr("Sala %1 abierta · Esperando invitado").arg(root.duoCtrl.roomCode))
-                            : qsTr("Juega en pareja · Relevo, Copiloto o Jugador 2")
-                        detail: (root.duoCtrl && root.duoCtrl.active)
-                            ? (root.duoCtrl.guestConnected ? qsTr("EN VIVO") : root.duoCtrl.roomCode)
-                            : qsTr("NUEVO")
-                        detailColor: (root.duoCtrl && root.duoCtrl.active) ? "#6EE7B7" : "#FF3B5C"
+                        subtitle: !(root.duoCtrl && root.duoCtrl.active)
+                            ? qsTr("Juega en pareja · Relevo, Copiloto o Jugador 2")
+                            : String(root.duoCtrl.pendingRequestMessage || "").length > 0
+                            ? root.duoCtrl.pendingRequestMessage
+                            : root.duoCtrl.guestConnected
+                            ? (root.duoCtrl.mode === "relay"
+                                ? (root.duoCtrl.turn === "guest" ? qsTr("Juega %1 · ceder o recuperar el mando, dados")
+                                    : qsTr("Juegas tú · ceder el mando, dados, láser")).arg(root.duoCtrl.guestName || qsTr("Invitado"))
+                                : qsTr("En vivo con %1").arg(root.duoCtrl.guestName || qsTr("Invitado")))
+                            : qsTr("Sala %1 abierta · esperando invitado").arg(root.duoCtrl.roomCode)
+                        detail: !(root.duoCtrl && root.duoCtrl.active) ? ""
+                            : String(root.duoCtrl.pendingRequestMessage || "").length > 0 ? qsTr("RESPONDER")
+                            : root.duoCtrl.guestConnected ? qsTr("EN VIVO") : root.duoCtrl.roomCode
+                        detailColor: Theme.lightMode ? DesktopTokens.flightReady : DesktopTokens.mint
                         drillIn: true
                         onClicked: root.runAction("duo")
                     }
@@ -797,6 +802,9 @@ FocusScope {
         mainScroll.contentY = 0
         forceActiveFocus()
         backButton.forceActiveFocus()
+        // The guest is asking for the controls: open straight on the Duo page to answer.
+        if (root.duoCtrl && String(root.duoCtrl.pendingRequestMessage || "").length > 0)
+            openPage("duo")
     }
     Component.onCompleted: mainItems.forEach(root.followMainFocus)
 }

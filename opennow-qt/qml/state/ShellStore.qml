@@ -190,6 +190,8 @@ QtObject {
     property bool providerDiscoveryDegraded: false
     property var clockSkewMs: null
     property bool clockSkewDismissed: false
+    // Valkyr Duo guest: its menu (or leave card) is open, so the controller drives the UI.
+    property bool duoGuestMenuOpen: false
     readonly property string clockSkewMessage: {
         if (clockSkewMs === null)
             return ""
@@ -3067,7 +3069,10 @@ QtObject {
                 ? [String(settings.shortcutToggleMicrophone ?? "Ctrl+Shift+M")] : [],
             "screenshot": [String(settings.shortcutScreenshot ?? "Ctrl+F11")],
             "toggle-recording": [String(settings.shortcutToggleRecording ?? "F12")],
-            "save-clip": [String(settings.shortcutSaveClip ?? "Ctrl+F12")]
+            "save-clip": [String(settings.shortcutSaveClip ?? "Ctrl+F12")],
+            // Valkyr Duo turns (relay): pass / take back the controls without opening the menu.
+            "duo-turn": typeof ValkyrDuo !== "undefined" && ValkyrDuo && ValkyrDuo.active
+                && ValkyrDuo.guestConnected && ValkyrDuo.mode === "relay" ? ["Ctrl+Shift+R"] : []
         }
     }
 
@@ -3114,7 +3119,10 @@ QtObject {
 
     function applyStreamShortcutAction(action) {
         action = String(action || "")
-        if (action === "guide") {
+        if (action === "duo-turn") {
+            if (typeof ValkyrDuo !== "undefined" && ValkyrDuo && ValkyrDuo.active)
+                ValkyrDuo.toggleTurn()
+        } else if (action === "guide") {
             openSessionGuide()
         } else if (action === "request-exit" || action === "stop-stream") {
             requestStreamExitConfirmation()

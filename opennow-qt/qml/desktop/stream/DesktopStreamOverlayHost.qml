@@ -117,7 +117,7 @@ FocusScope {
             event.accepted = true
         } else if (root.duoController && root.duoController.active && event.key === Qt.Key_R
                 && modifiers === (Qt.ControlModifier | Qt.ShiftModifier)) {
-            root.duoController.reclaimControl()
+            root.duoController.toggleTurn()
             event.accepted = true
         }
     }

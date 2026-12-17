@@ -4,7 +4,10 @@ import QtQuick
 import QtQuick.Controls
 import OpenNOW
 import "DuoAvatarCatalog.js" as Catalog
+import "DuoMenuNav.js" as Nav
 
+// Valkyr Duo page of the in-stream menu (Ctrl+G › Valkyr Duo). Every action of the session
+// lives here instead of on top of the game; arrows / D-pad move, Enter / A selects, Esc / B back.
 FocusScope {
     id: root
     objectName: "streamValkyrDuoPage"
@@ -18,18 +21,24 @@ FocusScope {
     readonly property var duo: typeof ValkyrDuo !== "undefined" ? ValkyrDuo : ({
         active: false, guestConnected: false, guestName: "", roomCode: "", inviteUrl: "",
         qrRows: [], transportPath: "lan", mode: "relay", turn: "host",
-        videoMode: "webrtc", allowGuestKbMouse: false, rttMs: -1, relayUrl: "", lastError: ""
+        videoMode: "webrtc", allowGuestKbMouse: false, rttMs: -1, relayUrl: "", lastError: "",
+        pendingRequestMessage: "", laserMode: false
     })
     readonly property var game: ShellStore.selectedGame || ({})
     readonly property string gameTitle: String(game.title || qsTr("Sesión en vivo"))
-    property bool useCloudRelay: String(duo.relayUrl || "").length > 0
-    property bool connectionSettingsExpanded: String(duo.relayUrl || "").length === 0
-    property bool advancedOptionsExpanded: false
+    readonly property bool hasRelay: String(duo.relayUrl || "").length > 0
+    readonly property bool requestPending: String(duo.pendingRequestMessage || "").length > 0
+    readonly property bool relayTurns: Boolean(duo.active && duo.guestConnected && duo.mode === "relay")
+    readonly property string guestLabel: duo.guestName || qsTr("Invitado")
+    property bool useCloudRelay: hasRelay
     property string copiedNotice: ""
 
     Component.onCompleted: {
         if (root.duo.setMyAvatar && !root.duo.myAvatar)
             root.duo.setMyAvatar(Catalog.randomId())
+        navItems.forEach(item => item.activeFocusChanged.connect(() => {
+            if (item.activeFocus) scroller.reveal(item)
+        }))
     }
 
     DuoAvatarPicker {
@@ -37,6 +46,7 @@ FocusScope {
         parent: Overlay.overlay
         selectedId: root.duo.myAvatar || ""
         onPicked: (id) => { if (root.duo.setMyAvatar) root.duo.setMyAvatar(id) }
+        onClosed: avatarButton.forceActiveFocus()
     }
 
     Timer {
@@ -45,8 +55,18 @@ FocusScope {
         onTriggered: root.copiedNotice = ""
     }
 
+    // Focus order; side-by-side buttons share a navRow.
+    readonly property var navItems: [backBtn, acceptRequestRow, declineRequestRow, turnRow, diceRow, laserRow,
+        avatarButton, hostNameField, createRow, internetButton, lanButton, relayField,
+        relayModeButton, copilotModeButton, player2ModeButton,
+        copyInviteRow, copyLinkRow, copyCodeRow, videoRow, kbmRow, closeRoomRow]
+
     function focusFirst() {
-        backBtn.forceActiveFocus()
+        const target = root.requestPending ? acceptRequestRow
+            : root.relayTurns ? turnRow
+            : !root.duo.active ? createRow : backBtn
+        target.forceActiveFocus()
+        scroller.reveal(target)
     }
 
     function copyAndFlash(text, label) {
@@ -63,173 +83,410 @@ FocusScope {
             .arg(root.duo.inviteUrl)
     }
 
-    Column {
-        anchors.fill: parent
-        anchors.margins: 20
-        spacing: 14
+    // Entering the page while the guest asks for the controls goes straight to the answer.
+    onRequestPendingChanged: if (requestPending && active) Qt.callLater(focusFirst)
 
-        // Header
-        Row {
-            width: parent.width
-            spacing: 12
+    component SectionLabel: Text {
+        width: parent ? parent.width : 0
+        topPadding: 6
+        color: DesktopTokens.textFaint
+        font.family: DesktopTokens.monoFont
+        font.pixelSize: 9
+        font.weight: Font.Bold
+        font.letterSpacing: 1.1
+    }
 
-            DesktopStreamDrawerButton {
-                id: backBtn
-                width: 38
-                height: 38
-                radius: 10
-                text: qsTr("Volver")
-                fill: "#14FFFFFF"
-                hoverFill: "#26FFFFFF"
-                edge: "#22FFFFFF"
-                onClicked: root.backRequested()
-                Text {
-                    anchors.centerIn: parent
-                    text: "←"
-                    color: DesktopTokens.textHigh
-                    font.pixelSize: 16
-                    font.weight: Font.Bold
-                }
-            }
+    component ChoiceButton: DesktopStreamDrawerButton {
+        id: choice
+        property string label: ""
+        property string navRow: ""
+        height: 38
+        radius: 10
+        text: label
+        fill: checked ? Qt.rgba(Theme.focus.r, Theme.focus.g, Theme.focus.b, Theme.lightMode ? 0.14 : 0.18) : DesktopTokens.raised
+        hoverFill: checked ? Qt.rgba(Theme.focus.r, Theme.focus.g, Theme.focus.b, Theme.lightMode ? 0.22 : 0.28) : DesktopTokens.raisedStrong
+        edge: checked ? Qt.rgba(Theme.focus.r, Theme.focus.g, Theme.focus.b, 0.6) : DesktopTokens.seamSoft
+        Accessible.checkable: true
+        Accessible.checked: checked
+        Text {
+            anchors.centerIn: parent
+            text: choice.label
+            color: DesktopTokens.textHigh
+            font.family: DesktopTokens.bodyFont
+            font.pixelSize: 12
+            font.weight: choice.checked ? Font.Bold : Font.DemiBold
+        }
+    }
 
-            DuoAvatar {
-                id: guestFace
-                visible: root.duo.active && root.duo.guestConnected
-                width: visible ? 38 : 0
-                height: 38
-                anchors.verticalCenter: parent.verticalCenter
-                avatarId: root.duo.guestAvatar || ""
-                fallbackName: root.duo.guestName || "I"
-                ringColor: "#6EE7B7"
-            }
+    // Header
+    Item {
+        id: header
+        x: 20; y: 20
+        width: parent.width - 40
+        height: 44
 
-            Column {
-                width: parent.width - 52 - (guestFace.visible ? guestFace.width + 12 : 0)
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
-                Text {
-                    text: "Valkyr Duo"
-                    color: DesktopTokens.textHigh
-                    font.family: DesktopTokens.bodyFont
-                    font.pixelSize: 18
-                    font.weight: Font.Bold
-                }
-                Text {
-                    text: root.duo.active
-                        ? (root.duo.guestConnected
-                            ? qsTr("Conectado con %1 · %2").arg(root.duo.guestName || qsTr("Invitado")).arg(root.duo.rttMs > 0 ? root.duo.rttMs + " ms" : root.duo.transportPath.toUpperCase())
-                            : qsTr("Sala %1 lista · Esperando invitado").arg(root.duo.roomCode))
-                        : qsTr("Comparte pantalla y mando con código o QR")
-                    color: root.duo.guestConnected ? "#6EE7B7" : DesktopTokens.textMuted
-                    font.family: DesktopTokens.bodyFont
-                    font.pixelSize: 12
-                    elide: Text.ElideRight
-                    width: parent.width
-                }
+        DesktopStreamDrawerButton {
+            id: backBtn
+            width: 38; height: 38
+            anchors.verticalCenter: parent.verticalCenter
+            radius: 10
+            text: qsTr("Volver")
+            onClicked: root.backRequested()
+            Text {
+                anchors.centerIn: parent
+                text: "‹"
+                color: DesktopTokens.textHigh
+                font.family: DesktopTokens.bodyFont
+                font.pixelSize: 22
+                font.weight: Font.Bold
             }
         }
-
-        Flickable {
-            width: parent.width
-            height: parent.height - 62
-            contentWidth: width
-            contentHeight: contentCol.implicitHeight + 24
-            clip: true
-
-            Column {
-                id: contentCol
+        DuoAvatar {
+            id: guestFace
+            visible: root.duo.active && root.duo.guestConnected
+            x: backBtn.width + 12
+            width: visible ? 38 : 0
+            height: 38
+            anchors.verticalCenter: parent.verticalCenter
+            avatarId: root.duo.guestAvatar || ""
+            fallbackName: root.guestLabel
+            ringColor: DesktopTokens.mint
+        }
+        Column {
+            x: backBtn.width + 12 + (guestFace.visible ? guestFace.width + 12 : 0)
+            width: parent.width - x
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            Text {
+                text: "Valkyr Duo"
+                color: DesktopTokens.textHigh
+                font.family: DesktopTokens.displayFont
+                font.pixelSize: 18
+                font.weight: Font.Black
+            }
+            Text {
                 width: parent.width
-                spacing: 12
+                text: root.duo.active
+                    ? (root.duo.guestConnected
+                        ? qsTr("Con %1 · %2").arg(root.guestLabel).arg(root.duo.rttMs > 0 ? root.duo.rttMs + " ms" : String(root.duo.transportPath).toUpperCase())
+                        : qsTr("Sala %1 · esperando invitado").arg(root.duo.roomCode))
+                    : qsTr("Juega en pareja con código o QR")
+                color: DesktopTokens.textMuted
+                font.family: DesktopTokens.bodyFont
+                font.pixelSize: 12
+                elide: Text.ElideRight
+            }
+        }
+    }
 
-                // Error Banner
-                Rectangle {
-                    visible: root.duo.lastError.length > 0
-                    width: parent.width
-                    height: errText.implicitHeight + 18
-                    radius: 12
-                    color: "#28FF3B5C"
-                    border.color: "#80FF3B5C"
+    Flickable {
+        id: scroller
+        x: 20
+        y: header.y + header.height + 14
+        width: parent.width - 40
+        height: footer.y - y - 10
+        contentWidth: width
+        contentHeight: contentCol.implicitHeight + 12
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+
+        function reveal(item) {
+            if (!item || !item.visible) return
+            const p = item.mapToItem(contentCol, 0, 0)
+            if (p.y < 0 || p.y > contentCol.height) return
+            const top = p.y - 8
+            const bottom = p.y + item.height + 12
+            if (top < contentY) contentY = Math.max(0, top)
+            else if (bottom > contentY + height) contentY = Math.min(Math.max(0, contentHeight - height), bottom - height)
+        }
+
+        Column {
+            id: contentCol
+            width: scroller.width
+            spacing: 10
+
+            // The guest asked for the controls.
+            Rectangle {
+                objectName: "duoControlRequestCard"
+                visible: root.requestPending
+                width: parent.width
+                height: requestCol.implicitHeight + 24
+                radius: 14
+                color: Qt.rgba(Theme.focus.r, Theme.focus.g, Theme.focus.b, Theme.lightMode ? 0.08 : 0.10)
+                border.width: 1
+                border.color: Qt.rgba(Theme.focus.r, Theme.focus.g, Theme.focus.b, 0.45)
+                Column {
+                    id: requestCol
+                    x: 12; y: 12
+                    width: parent.width - 24
+                    spacing: 10
                     Text {
-                        id: errText
-                        anchors.fill: parent
-                        anchors.margins: 9
-                        text: root.duo.lastError
-                        color: "#FECACA"
-                        font.pixelSize: 12
+                        width: parent.width
+                        text: root.duo.pendingRequestMessage || ""
+                        color: DesktopTokens.textHigh
+                        font.family: DesktopTokens.bodyFont
+                        font.pixelSize: 13
+                        font.weight: Font.Bold
                         wrapMode: Text.WordWrap
                     }
-                }
-
-                // Active Room Card (Code + Scannable QR + Copy buttons)
-                Rectangle {
-                    visible: root.duo.active
-                    width: parent.width
-                    height: roomCol.implicitHeight + 24
-                    radius: 16
-                    color: "#16FFFFFF"
-                    border.color: "#38FFFFFF"
-
-                    Column {
-                        id: roomCol
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 10
-
-                        Row {
-                            width: parent.width
-                            spacing: 10
-                            Column {
-                                width: parent.width - 120
-                                spacing: 2
-                                Text {
-                                    text: qsTr("CÓDIGO DE SALA")
-                                    color: DesktopTokens.textMuted
-                                    font.pixelSize: 10
-                                    font.weight: Font.Bold
-                                    font.letterSpacing: 1.2
-                                }
-                                Text {
-                                    text: root.duo.roomCode
-                                    color: DesktopTokens.textHigh
-                                    font.family: Theme.monoFont
-                                    font.pixelSize: 28
-                                    font.weight: Font.Bold
-                                    font.letterSpacing: 4
-                                }
-                            }
-                            DesktopStreamDrawerButton {
-                                width: 108
-                                height: 36
-                                radius: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                fill: "#30FF3B5C"
-                                hoverFill: "#4DFF3B5C"
-                                edge: "#66FF3B5C"
-                                text: qsTr("Cerrar sala")
-                                onClicked: root.duo.stopHost()
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: qsTr("Cerrar sala")
-                                    color: "#FECACA"
-                                    font.pixelSize: 12
-                                    font.weight: Font.Bold
-                                }
-                            }
+                    Row {
+                        width: parent.width
+                        spacing: 8
+                        DuoMenuRow {
+                            id: acceptRequestRow
+                            width: (parent.width - 8) / 2
+                            navRow: "request"
+                            tone: "accent"
+                            glyph: "swap"
+                            title: qsTr("Ceder mando")
+                            onClicked: root.duo.respondControlRequest(true)
                         }
+                        DuoMenuRow {
+                            id: declineRequestRow
+                            width: (parent.width - 8) / 2
+                            navRow: "request"
+                            title: qsTr("Ahora no")
+                            onClicked: root.duo.respondControlRequest(false)
+                        }
+                    }
+                }
+            }
 
-                        // Scannable QR Code for instant mobile join
+            Rectangle {
+                visible: String(root.duo.lastError || "").length > 0
+                width: parent.width
+                height: errText.implicitHeight + 18
+                radius: 12
+                color: Theme.lightMode ? "#14B42318" : "#1FFF8A80"
+                border.width: 1
+                border.color: Theme.lightMode ? "#66B42318" : "#52FF8A80"
+                Text {
+                    id: errText
+                    anchors.fill: parent
+                    anchors.margins: 9
+                    text: root.duo.lastError || ""
+                    color: Theme.lightMode ? "#9F1239" : "#FFB4AE"
+                    font.family: DesktopTokens.bodyFont
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                }
+            }
+
+            // ---- In the session: turns, dice, laser ----
+            SectionLabel { visible: root.duo.active && root.duo.guestConnected; text: qsTr("PARTIDA") }
+            DuoMenuRow {
+                id: turnRow
+                objectName: "duoTurnRow"
+                visible: root.relayTurns
+                tone: "accent"
+                glyph: "swap"
+                title: root.duo.turn === "guest" ? qsTr("Recuperar el mando") : qsTr("Ceder el mando a %1").arg(root.guestLabel)
+                subtitle: root.duo.turn === "guest" ? qsTr("Ahora juega %1").arg(root.guestLabel) : qsTr("Ahora juegas tú")
+                shortcutText: "Ctrl+Shift+R"
+                onClicked: root.duo.toggleTurn()
+            }
+            DuoMenuRow {
+                id: diceRow
+                visible: Boolean(root.duo.active && root.duo.guestConnected)
+                glyph: "dice"
+                title: qsTr("Dados")
+                subtitle: qsTr("Decidan a la suerte quién juega")
+                onClicked: {
+                    root.duo.openDice()
+                    root.resumeRequested()
+                }
+            }
+            DuoMenuRow {
+                id: laserRow
+                visible: Boolean(root.duo.active && root.duo.guestConnected)
+                glyph: "laser"
+                title: qsTr("Láser")
+                subtitle: qsTr("Señala un punto de la pantalla con un clic")
+                switchVisible: true
+                switchOn: Boolean(root.duo.laserMode)
+                onClicked: root.duo.toggleLaserMode()
+            }
+
+            // ---- Before the room: who you are and how to connect ----
+            SectionLabel { visible: !root.duo.active; text: qsTr("TU PERFIL") }
+            Row {
+                objectName: "duoHostProfileRow"
+                visible: !root.duo.active
+                width: parent.width
+                spacing: 10
+                DesktopStreamDrawerButton {
+                    id: avatarButton
+                    width: 48; height: 48
+                    radius: 24
+                    text: qsTr("Elegir tu foto de perfil")
+                    fill: "transparent"; hoverFill: "transparent"; edge: "transparent"
+                    onClicked: hostAvatarPicker.open()
+                    DuoAvatar {
+                        anchors.fill: parent
+                        avatarId: root.duo.myAvatar || ""
+                        fallbackName: hostNameField.text
+                        ringColor: avatarButton.hovered || avatarButton.activeFocus ? Theme.focus : DesktopTokens.seam
+                    }
+                }
+                TextField {
+                    id: hostNameField
+                    width: parent.width - 58
+                    height: 40
+                    anchors.verticalCenter: parent.verticalCenter
+                    maximumLength: 24
+                    text: root.duo.hostName === "Anfitrión" ? "" : (root.duo.hostName || "")
+                    placeholderText: qsTr("Tu nombre (lo verá tu invitado)")
+                    color: DesktopTokens.textHigh
+                    placeholderTextColor: DesktopTokens.textMuted
+                    font.family: DesktopTokens.bodyFont
+                    font.pixelSize: 13
+                    selectByMouse: true
+                    background: Rectangle {
+                        radius: 10
+                        color: DesktopTokens.raised
+                        border.width: hostNameField.activeFocus ? 2 : 1
+                        border.color: hostNameField.activeFocus ? Theme.focus : DesktopTokens.seam
+                    }
+                    onTextEdited: if (root.duo.setHostName) root.duo.setHostName(text)
+                    Keys.onReturnPressed: createRow.forceActiveFocus()
+                }
+            }
+            DuoMenuRow {
+                id: createRow
+                objectName: "duoCreateRoomRow"
+                visible: !root.duo.active
+                tone: "accent"
+                glyph: "desktop-coop.svg"
+                title: qsTr("Crear sala")
+                subtitle: root.useCloudRelay && root.hasRelay ? qsTr("Por internet · casas distintas") : qsTr("Red local o Tailscale")
+                onClicked: root.duo.startHost(root.gameTitle, root.useCloudRelay && root.hasRelay)
+            }
+            SectionLabel { visible: !root.duo.active; text: qsTr("CONEXIÓN") }
+            Row {
+                visible: !root.duo.active
+                width: parent.width
+                spacing: 8
+                ChoiceButton {
+                    id: internetButton
+                    width: (parent.width - 8) / 2
+                    navRow: "network"
+                    label: qsTr("Internet")
+                    checked: root.useCloudRelay
+                    onClicked: root.useCloudRelay = true
+                }
+                ChoiceButton {
+                    id: lanButton
+                    width: (parent.width - 8) / 2
+                    navRow: "network"
+                    label: qsTr("Red local")
+                    checked: !root.useCloudRelay
+                    onClicked: root.useCloudRelay = false
+                }
+            }
+            TextField {
+                id: relayField
+                visible: !root.duo.active && root.useCloudRelay
+                width: parent.width
+                height: 38
+                text: root.duo.relayUrl || ""
+                placeholderText: "https://valkyr-duo-relay.tu-cuenta.workers.dev"
+                color: DesktopTokens.textHigh
+                placeholderTextColor: DesktopTokens.textMuted
+                font.family: DesktopTokens.bodyFont
+                font.pixelSize: 12
+                selectByMouse: true
+                background: Rectangle {
+                    radius: 10
+                    color: DesktopTokens.raised
+                    border.width: relayField.activeFocus ? 2 : 1
+                    border.color: relayField.activeFocus ? Theme.focus : DesktopTokens.seam
+                }
+                onEditingFinished: root.duo.setRelayUrl(text)
+                onTextEdited: root.duo.setRelayUrl(text)
+            }
+            Text {
+                visible: !root.duo.active && root.useCloudRelay && !root.hasRelay
+                width: parent.width
+                text: qsTr("Pega aquí el servidor de sala; se guarda una sola vez.")
+                color: DesktopTokens.textMuted
+                font.family: DesktopTokens.bodyFont
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+            }
+
+            // ---- Control mode ----
+            SectionLabel { text: qsTr("MODO DE CONTROL") }
+            Row {
+                width: parent.width
+                spacing: 6
+                ChoiceButton {
+                    id: relayModeButton
+                    width: (parent.width - 12) / 3
+                    navRow: "mode"
+                    label: qsTr("Relevo")
+                    checked: root.duo.mode === "relay"
+                    onClicked: root.duo.setMode("relay")
+                }
+                ChoiceButton {
+                    id: copilotModeButton
+                    width: (parent.width - 12) / 3
+                    navRow: "mode"
+                    label: qsTr("Copiloto")
+                    checked: root.duo.mode === "copilot"
+                    onClicked: root.duo.setMode("copilot")
+                }
+                ChoiceButton {
+                    id: player2ModeButton
+                    width: (parent.width - 12) / 3
+                    navRow: "mode"
+                    label: qsTr("Jugador 2")
+                    checked: root.duo.mode === "player2"
+                    onClicked: root.duo.setMode("player2")
+                }
+            }
+            Text {
+                width: parent.width
+                text: root.duo.mode === "relay"
+                    ? qsTr("Por turnos: uno juega y el otro mira; se pasan el mando cuando quieran.")
+                    : root.duo.mode === "copilot"
+                    ? qsTr("Los dos mandos controlan al mismo jugador a la vez.")
+                    : qsTr("El invitado entra como mando 2 para cooperativo local.")
+                color: DesktopTokens.textMuted
+                font.family: DesktopTokens.bodyFont
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+            }
+
+            // ---- Invite (open room) ----
+            SectionLabel { visible: root.duo.active; text: qsTr("INVITAR") }
+            Rectangle {
+                visible: root.duo.active
+                width: parent.width
+                height: inviteCol.implicitHeight + 24
+                radius: 14
+                color: DesktopTokens.raised
+                border.width: 1
+                border.color: DesktopTokens.seamSoft
+                Column {
+                    id: inviteCol
+                    x: 12; y: 12
+                    width: parent.width - 24
+                    spacing: 10
+                    Row {
+                        width: parent.width
+                        spacing: 12
                         Rectangle {
-                            visible: root.duo.qrRows && root.duo.qrRows.length > 0
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 156
-                            height: 156
-                            radius: 12
+                            id: qrBox
+                            visible: Boolean(root.duo.qrRows && root.duo.qrRows.length > 0)
+                            width: visible ? 112 : 0
+                            height: 112
+                            radius: 10
                             color: "#FFFFFF"
-
                             Canvas {
                                 id: qrCanvas
                                 anchors.fill: parent
-                                anchors.margins: 10
+                                anchors.margins: 8
                                 property var rows: root.duo.qrRows || []
                                 onRowsChanged: requestPaint()
                                 onPaint: {
@@ -243,501 +500,149 @@ FocusScope {
                                     for (let y = 0; y < n; ++y) {
                                         const line = String(rows[y])
                                         for (let x = 0; x < line.length; ++x) {
-                                            if (line.charAt(x) === "1") {
-                                                ctx.fillRect(
-                                                    Math.floor(x * cell),
-                                                    Math.floor(y * cell),
-                                                    Math.ceil(cell),
-                                                    Math.ceil(cell)
-                                                )
-                                            }
+                                            if (line.charAt(x) === "1")
+                                                ctx.fillRect(Math.floor(x * cell), Math.floor(y * cell), Math.ceil(cell), Math.ceil(cell))
                                         }
                                     }
                                 }
                             }
                         }
-
-                        Text {
-                            visible: root.duo.qrRows && root.duo.qrRows.length > 0
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            text: qsTr("Escanea este QR desde el celular para entrar sin escribir nada")
-                            color: DesktopTokens.textMuted
-                            font.pixelSize: 11
-                            wrapMode: Text.WordWrap
-                        }
-
-                        DesktopStreamDrawerButton {
-                            width: parent.width
-                            height: 40
-                            radius: 10
-                            fill: "#DDFF3B5C"
-                            hoverFill: "#FFFF4D6B"
-                            edge: "#44FFFFFF"
-                            text: qsTr("Copiar invitación para compartir")
-                            onClicked: root.copyAndFlash(root.buildWhatsAppInvite(), qsTr("Invitación copiada · Pégala en WhatsApp o Discord"))
+                        Column {
+                            width: parent.width - qrBox.width - (qrBox.visible ? 12 : 0)
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
                             Text {
-                                anchors.centerIn: parent
-                                text: qsTr("Copiar invitación")
-                                color: "#FFFFFF"
-                                font.pixelSize: 13
+                                text: qsTr("CÓDIGO")
+                                color: DesktopTokens.textFaint
+                                font.family: DesktopTokens.monoFont
+                                font.pixelSize: 9
                                 font.weight: Font.Bold
+                                font.letterSpacing: 1.1
                             }
-                        }
-
-                        Row {
-                            width: parent.width
-                            spacing: 8
-                            DesktopStreamDrawerButton {
-                                width: (parent.width - 8) / 2
-                                height: 34
-                                radius: 10
-                                fill: "#18FFFFFF"
-                                hoverFill: "#2AFFFFFF"
-                                edge: "#28FFFFFF"
-                                text: qsTr("Solo enlace")
-                                onClicked: root.copyAndFlash(root.duo.inviteUrl, qsTr("Enlace copiado"))
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: qsTr("Copiar enlace")
-                                    color: DesktopTokens.textHigh
-                                    font.pixelSize: 12
-                                    font.weight: Font.DemiBold
-                                }
-                            }
-                            DesktopStreamDrawerButton {
-                                width: (parent.width - 8) / 2
-                                height: 34
-                                radius: 10
-                                fill: "#18FFFFFF"
-                                hoverFill: "#2AFFFFFF"
-                                edge: "#28FFFFFF"
-                                text: qsTr("Solo código")
-                                onClicked: root.copyAndFlash(root.duo.roomCode, qsTr("Código copiado"))
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: qsTr("Copiar código")
-                                    color: DesktopTokens.textHigh
-                                    font.pixelSize: 12
-                                    font.weight: Font.DemiBold
-                                }
-                            }
-                        }
-
-                        Text {
-                            visible: root.copiedNotice.length > 0
-                            text: root.copiedNotice
-                            color: "#6EE7B7"
-                            font.pixelSize: 11
-                            font.weight: Font.DemiBold
-                        }
-                    }
-                }
-
-                // Start Room Setup (when inactive)
-                Rectangle {
-                    visible: !root.duo.active
-                    width: parent.width
-                    height: setupCol.implicitHeight + 24
-                    radius: 16
-                    color: "#12FFFFFF"
-                    border.color: "#1FFFFFFF"
-
-                    Column {
-                        id: setupCol
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 10
-
-                        // Who the guest will see: own picture and name.
-                        Row {
-                            objectName: "duoHostProfileRow"
-                            width: parent.width
-                            spacing: 10
-                            Item {
-                                width: 48
-                                height: 48
-                                DuoAvatar {
-                                    anchors.fill: parent
-                                    avatarId: root.duo.myAvatar || ""
-                                    fallbackName: hostNameField.text
-                                    ringColor: hostAvatarHover.hovered ? "#FFB020" : "#33FFFFFF"
-                                }
-                                HoverHandler { id: hostAvatarHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: hostAvatarPicker.open() }
-                                Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("Elegir tu foto de perfil")
-                            }
-                            TextField {
-                                id: hostNameField
-                                width: parent.width - 58
-                                height: 40
-                                anchors.verticalCenter: parent.verticalCenter
-                                maximumLength: 24
-                                text: root.duo.hostName === "Anfitrión" ? "" : (root.duo.hostName || "")
-                                placeholderText: qsTr("Tu nombre (lo verá tu invitado)")
-                                color: "#F5F7FF"
-                                placeholderTextColor: "#707B97"
-                                font.pixelSize: 13
-                                selectByMouse: true
-                                background: Rectangle {
-                                    radius: 10
-                                    color: "#090C15"
-                                    border.width: hostNameField.activeFocus ? 2 : 1
-                                    border.color: hostNameField.activeFocus ? "#FF3B5C" : "#2A3248"
-                                }
-                                onTextEdited: if (root.duo.setHostName) root.duo.setHostName(text)
-                            }
-                        }
-
-                        DesktopStreamDrawerButton {
-                            width: parent.width
-                            height: 44
-                            radius: 12
-                            fill: "#DDFF3B5C"
-                            hoverFill: "#FFFF4D6B"
-                            edge: "#55FFFFFF"
-                            text: qsTr("Crear sala")
-                            onClicked: root.duo.startHost(root.gameTitle, root.useCloudRelay && String(root.duo.relayUrl || "").length > 0)
                             Text {
-                                anchors.centerIn: parent
-                                text: (root.useCloudRelay && String(root.duo.relayUrl || "").length > 0)
-                                    ? qsTr("Crear sala (Internet)")
-                                    : qsTr("Crear sala (Red local / Tailscale)")
-                                color: "#FFFFFF"
-                                font.pixelSize: 14
+                                text: root.duo.roomCode || ""
+                                color: DesktopTokens.textHigh
+                                font.family: DesktopTokens.monoFont
+                                font.pixelSize: 26
                                 font.weight: Font.Bold
+                                font.letterSpacing: 4
                             }
-                        }
-
-                        // Collapsible connection configuration
-                        Rectangle {
-                            width: parent.width
-                            height: connHeader.height + (root.connectionSettingsExpanded ? connBody.implicitHeight + 12 : 0)
-                            radius: 10
-                            color: "#0CFFFFFF"
-                            border.color: "#1AFFFFFF"
-
-                            Item {
-                                id: connHeader
+                            Text {
                                 width: parent.width
-                                height: 34
-                                Text {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 10
-                                    anchors.right: connArrow.left
-                                    anchors.rightMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: String(root.duo.relayUrl || "").length > 0
-                                        ? qsTr("Conexión: Internet lista (editar)")
-                                        : qsTr("Configurar servidor en la nube (casas distintas)")
-                                    color: String(root.duo.relayUrl || "").length > 0 ? "#6EE7B7" : DesktopTokens.textMuted
-                                    font.pixelSize: 11
-                                    font.weight: Font.DemiBold
-                                    elide: Text.ElideRight
-                                }
-                                Text {
-                                    id: connArrow
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: root.connectionSettingsExpanded ? "▴" : "▾"
-                                    color: DesktopTokens.textMuted
-                                    font.pixelSize: 12
-                                }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.connectionSettingsExpanded = !root.connectionSettingsExpanded
-                                }
-                            }
-
-                            Column {
-                                id: connBody
-                                visible: root.connectionSettingsExpanded
-                                anchors.top: connHeader.bottom
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.margins: 10
-                                anchors.topMargin: 2
-                                spacing: 8
-
-                                Row {
-                                    width: parent.width
-                                    spacing: 8
-                                    DesktopStreamDrawerButton {
-                                        width: (parent.width - 8) / 2
-                                        height: 34
-                                        radius: 8
-                                        checked: root.useCloudRelay
-                                        fill: checked ? "#338B5CF6" : "#10FFFFFF"
-                                        hoverFill: checked ? "#448B5CF6" : "#1DFFFFFF"
-                                        edge: checked ? "#888B5CF6" : "#1CFFFFFF"
-                                        text: qsTr("Internet")
-                                        onClicked: root.useCloudRelay = true
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: qsTr("Internet")
-                                            color: DesktopTokens.textHigh
-                                            font.pixelSize: 12
-                                            font.weight: Font.Bold
-                                        }
-                                    }
-                                    DesktopStreamDrawerButton {
-                                        width: (parent.width - 8) / 2
-                                        height: 34
-                                        radius: 8
-                                        checked: !root.useCloudRelay
-                                        fill: checked ? "#3338BDF8" : "#10FFFFFF"
-                                        hoverFill: checked ? "#4438BDF8" : "#1DFFFFFF"
-                                        edge: checked ? "#8838BDF8" : "#1CFFFFFF"
-                                        text: qsTr("Red local / Tailscale")
-                                        onClicked: root.useCloudRelay = false
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: qsTr("Red local")
-                                            color: DesktopTokens.textHigh
-                                            font.pixelSize: 12
-                                            font.weight: Font.Bold
-                                        }
-                                    }
-                                }
-
-                                Column {
-                                    visible: root.useCloudRelay
-                                    width: parent.width
-                                    spacing: 4
-                                    Text {
-                                        text: qsTr("Servidor de sala (se guarda una sola vez)")
-                                        color: DesktopTokens.textMuted
-                                        font.pixelSize: 11
-                                    }
-                                    TextField {
-                                        id: relayField
-                                        width: parent.width
-                                        height: 36
-                                        text: root.duo.relayUrl
-                                        placeholderText: "https://valkyr-duo-relay.tu-cuenta.workers.dev"
-                                        color: DesktopTokens.textHigh
-                                        placeholderTextColor: DesktopTokens.textMuted
-                                        font.pixelSize: 12
-                                        background: Rectangle {
-                                            radius: 8
-                                            color: "#16090B11"
-                                            border.color: relayField.activeFocus ? "#FF3B5C" : "#24FFFFFF"
-                                        }
-                                        onEditingFinished: root.duo.setRelayUrl(text)
-                                        onTextEdited: root.duo.setRelayUrl(text)
-                                    }
-                                }
+                                visible: qrBox.visible
+                                text: qsTr("Escanéalo con el celular para entrar sin escribir.")
+                                color: DesktopTokens.textMuted
+                                font.family: DesktopTokens.bodyFont
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
                             }
                         }
                     }
-                }
-
-                // Control Mode Selector
-                Rectangle {
-                    width: parent.width
-                    height: modeCol.implicitHeight + 22
-                    radius: 14
-                    color: "#10FFFFFF"
-                    border.color: "#1BFFFFFF"
-
-                    Column {
-                        id: modeCol
-                        anchors.fill: parent
-                        anchors.margins: 11
-                        spacing: 8
-
-                        Text {
-                            text: qsTr("Modo de control")
-                            color: DesktopTokens.textHigh
-                            font.pixelSize: 13
-                            font.weight: Font.Bold
-                        }
-
-                        Row {
-                            width: parent.width
-                            spacing: 6
-                            Repeater {
-                                model: [
-                                    { id: "relay", label: "Relevo" },
-                                    { id: "copilot", label: "Copiloto" },
-                                    { id: "player2", label: "Jugador 2" }
-                                ]
-                                delegate: DesktopStreamDrawerButton {
-                                    id: modeBtn
-                                    required property var modelData
-                                    width: (modeCol.width - 12) / 3
-                                    height: 36
-                                    radius: 10
-                                    checked: root.duo.mode === modeBtn.modelData.id
-                                    fill: checked ? "#38FF3B5C" : "#10FFFFFF"
-                                    hoverFill: checked ? "#4DFF3B5C" : "#1EFFFFFF"
-                                    edge: checked ? "#AAFF3B5C" : "#1AFFFFFF"
-                                    text: modeBtn.modelData.label
-                                    onClicked: root.duo.setMode(modeBtn.modelData.id)
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: modeBtn.modelData.label
-                                        color: DesktopTokens.textHigh
-                                        font.pixelSize: 12
-                                        font.weight: Font.Bold
-                                    }
-                                }
-                            }
-                        }
-
-                        Text {
-                            width: parent.width
-                            text: root.duo.mode === "relay"
-                                ? qsTr("Turnos instantáneos: pasas o recuperas el mando cuando quieras.")
-                                : root.duo.mode === "copilot"
-                                ? qsTr("Copiloto: ambos mandos controlan al mismo tiempo al Jugador 1.")
-                                : qsTr("Jugador 2: el invitado entra como Mando 2 para cooperativo local.")
-                            color: DesktopTokens.textMuted
-                            font.pixelSize: 11
-                            wrapMode: Text.WordWrap
-                        }
-
-                        // Instant Turn Toggle when in Relay mode & active
-                        DesktopStreamDrawerButton {
-                            visible: root.duo.active && root.duo.mode === "relay"
-                            width: parent.width
-                            height: 40
-                            radius: 10
-                            fill: root.duo.turn === "guest" ? "#3310B981" : "#3338BDF8"
-                            hoverFill: root.duo.turn === "guest" ? "#4D10B981" : "#4D38BDF8"
-                            edge: root.duo.turn === "guest" ? "#8810B981" : "#8838BDF8"
-                            text: root.duo.turn === "guest" ? qsTr("Recuperar mando ahora") : qsTr("Ceder mando al invitado")
-                            onClicked: root.duo.toggleTurn()
-                            Text {
-                                anchors.centerIn: parent
-                                text: root.duo.turn === "guest"
-                                    ? qsTr("Recuperar mando ahora")
-                                    : qsTr("Ceder mando a %1").arg(root.duo.guestName || qsTr("Invitado"))
-                                color: "#FFFFFF"
-                                font.pixelSize: 13
-                                font.weight: Font.Bold
-                            }
-                        }
+                    DuoMenuRow {
+                        id: copyInviteRow
+                        tone: root.duo.guestConnected ? "" : "accent"
+                        glyph: "copy"
+                        title: qsTr("Copiar invitación")
+                        subtitle: qsTr("Para WhatsApp o Discord")
+                        onClicked: root.copyAndFlash(root.buildWhatsAppInvite(), qsTr("Invitación copiada"))
                     }
-                }
-
-                // Collapsible Video & Input Options (clean, no confusing character presets)
-                Rectangle {
-                    width: parent.width
-                    height: advHeader.height + (root.advancedOptionsExpanded ? advBody.implicitHeight + 14 : 0)
-                    radius: 14
-                    color: "#10FFFFFF"
-                    border.color: "#1BFFFFFF"
-
-                    Item {
-                        id: advHeader
+                    Row {
                         width: parent.width
-                        height: 40
-                        Text {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 12
-                            anchors.right: advArrow.left
-                            anchors.rightMargin: 8
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Opciones de video y teclado")
-                            color: DesktopTokens.textHigh
-                            font.pixelSize: 12
-                            font.weight: Font.Bold
-                            elide: Text.ElideRight
+                        spacing: 8
+                        DuoMenuRow {
+                            id: copyLinkRow
+                            width: (parent.width - 8) / 2
+                            navRow: "copy"
+                            glyph: "link"
+                            title: qsTr("Enlace")
+                            onClicked: root.copyAndFlash(root.duo.inviteUrl, qsTr("Enlace copiado"))
                         }
-                        Text {
-                            id: advArrow
-                            anchors.right: parent.right
-                            anchors.rightMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.advancedOptionsExpanded ? "▴" : "▾"
-                            color: DesktopTokens.textMuted
-                            font.pixelSize: 13
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.advancedOptionsExpanded = !root.advancedOptionsExpanded
+                        DuoMenuRow {
+                            id: copyCodeRow
+                            width: (parent.width - 8) / 2
+                            navRow: "copy"
+                            glyph: "copy"
+                            title: qsTr("Código")
+                            onClicked: root.copyAndFlash(root.duo.roomCode, qsTr("Código copiado"))
                         }
                     }
-
-                    Column {
-                        id: advBody
-                        visible: root.advancedOptionsExpanded
-                        anchors.top: advHeader.bottom
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.margins: 11
-                        anchors.topMargin: 2
-                        spacing: 10
-
-                        Row {
-                            width: parent.width
-                            Column {
-                                width: parent.width - 54
-                                spacing: 2
-                                Text {
-                                    text: qsTr("Transmitir video por Valkyr Duo")
-                                    color: DesktopTokens.textHigh
-                                    font.pixelSize: 12
-                                    font.weight: Font.Bold
-                                }
-                                Text {
-                                    text: root.duo.videoMode === "webrtc"
-                                        ? qsTr("Video y audio en vivo (desactívalo para Solo Mando con Discord)")
-                                        : qsTr("Modo Solo Mando activo")
-                                    color: DesktopTokens.textMuted
-                                    font.pixelSize: 11
-                                    wrapMode: Text.WordWrap
-                                    width: parent.width
-                                }
-                            }
-                            DesktopSettingsToggle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                checked: root.duo.videoMode === "webrtc"
-                                onValueChangedByUser: root.duo.setVideoMode(
-                                    root.duo.videoMode === "webrtc" ? "controller_only" : "webrtc")
-                            }
-                        }
-
-                        Row {
-                            width: parent.width
-                            Column {
-                                width: parent.width - 54
-                                spacing: 2
-                                Text {
-                                    text: qsTr("Permitir teclado y ratón del invitado")
-                                    color: DesktopTokens.textHigh
-                                    font.pixelSize: 12
-                                    font.weight: Font.Bold
-                                }
-                                Text {
-                                    text: qsTr("Alt+F4, Cmd+Q y teclas de sistema siempre están bloqueadas.")
-                                    color: DesktopTokens.textMuted
-                                    font.pixelSize: 11
-                                    wrapMode: Text.WordWrap
-                                    width: parent.width
-                                }
-                            }
-                            DesktopSettingsToggle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                checked: root.duo.allowGuestKbMouse
-                                onValueChangedByUser: root.duo.setAllowGuestKbMouse(!root.duo.allowGuestKbMouse)
-                            }
-                        }
+                    Text {
+                        visible: root.copiedNotice.length > 0
+                        text: "✓ " + root.copiedNotice
+                        color: Theme.lightMode ? DesktopTokens.flightReady : DesktopTokens.mint
+                        font.family: DesktopTokens.bodyFont
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
                     }
                 }
+            }
+
+            // ---- What the guest receives ----
+            SectionLabel { text: qsTr("INVITADO") }
+            DuoMenuRow {
+                id: videoRow
+                glyph: "video"
+                title: qsTr("Enviar video y audio")
+                subtitle: root.duo.videoMode === "webrtc" ? qsTr("Apágalo si el invitado mira por Discord") : qsTr("Modo solo mando")
+                switchVisible: true
+                switchOn: root.duo.videoMode === "webrtc"
+                onClicked: root.duo.setVideoMode(root.duo.videoMode === "webrtc" ? "controller_only" : "webrtc")
+            }
+            DuoMenuRow {
+                id: kbmRow
+                glyph: "keyboard"
+                title: qsTr("Teclado y ratón del invitado")
+                subtitle: qsTr("Alt+F4, Cmd+Q y teclas del sistema siempre bloqueadas")
+                switchVisible: true
+                switchOn: Boolean(root.duo.allowGuestKbMouse)
+                onClicked: root.duo.setAllowGuestKbMouse(!root.duo.allowGuestKbMouse)
+            }
+
+            Item { width: 1; height: 4; visible: root.duo.active }
+            DuoMenuRow {
+                id: closeRoomRow
+                visible: root.duo.active
+                tone: "danger"
+                glyph: "desktop-close.svg"
+                title: qsTr("Cerrar sala")
+                subtitle: root.duo.guestConnected ? qsTr("%1 saldrá de la partida").arg(root.guestLabel) : ""
+                onClicked: root.duo.stopHost()
             }
         }
     }
 
+    Row {
+        id: footer
+        x: 20
+        y: parent.height - height - 18
+        spacing: 16
+        DesktopKeyHint { visible: !root.controllerHints; keyText: "↑ ↓"; shortcut: "Up+Down"; label: qsTr("Move"); compact: true }
+        DesktopKeyHint { visible: !root.controllerHints; keyText: "Enter"; label: qsTr("Select"); compact: true }
+        DesktopKeyHint { visible: !root.controllerHints; keyText: "Esc"; label: qsTr("Back"); compact: true }
+        ControllerGlyph { visible: root.controllerHints; glyph: "A"; label: qsTr("Select"); glyphSize: 18; labelPixelSize: 11; labelWeight: Font.DemiBold; glyphColor: DesktopTokens.mint }
+        ControllerGlyph { visible: root.controllerHints; glyph: "B"; label: qsTr("Back"); glyphSize: 18; labelPixelSize: 11; labelWeight: Font.DemiBold; glyphColor: DesktopTokens.danger }
+    }
+
     Keys.onPressed: event => {
+        let target = null
         if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back) {
-            root.backRequested()
+            // Esc inside a text field just leaves the field.
+            if (hostNameField.activeFocus || relayField.activeFocus) {
+                (hostNameField.activeFocus ? createRow : internetButton).forceActiveFocus()
+            } else {
+                root.backRequested()
+            }
             event.accepted = true
+            return
         }
+        if (event.key === Qt.Key_Up) target = Nav.next(root.navItems, "up")
+        else if (event.key === Qt.Key_Down) target = Nav.next(root.navItems, "down")
+        else if (event.key === Qt.Key_Left && !hostNameField.activeFocus && !relayField.activeFocus) target = Nav.next(root.navItems, "left")
+        else if (event.key === Qt.Key_Right && !hostNameField.activeFocus && !relayField.activeFocus) target = Nav.next(root.navItems, "right")
+        else if (event.key === Qt.Key_PageDown) { scroller.contentY = Math.min(Math.max(0, scroller.contentHeight - scroller.height), scroller.contentY + scroller.height * 0.8); event.accepted = true; return }
+        else if (event.key === Qt.Key_PageUp) { scroller.contentY = Math.max(0, scroller.contentY - scroller.height * 0.8); event.accepted = true; return }
+        else return
+        if (target) target.forceActiveFocus()
+        event.accepted = true
     }
 }

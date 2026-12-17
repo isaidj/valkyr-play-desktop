@@ -3,29 +3,62 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import OpenNOW
 
+// Host side of Valkyr Duo over the game. No buttons stay on screen: turn changes run a light
+// along the screen edge, short notices appear at the top and go away, and every action
+// (ceder/recuperar, dados, láser, responder) lives in Ctrl+G › Valkyr Duo.
 Item {
     id: root
     objectName: "desktopValkyrDuoOverlay"
     readonly property var duo: typeof ValkyrDuo !== "undefined" ? ValkyrDuo : null
-    visible: Boolean(duo && duo.active)
+    readonly property bool live: Boolean(duo && duo.active)
+    readonly property bool relayTurns: Boolean(live && duo.guestConnected && duo.mode === "relay")
+    readonly property string guestLabel: duo ? (duo.guestName || qsTr("Invitado")) : ""
+    readonly property string turnKey: !relayTurns ? "" : duo.turn
+    readonly property color mineColor: Theme.mediaAccent
+    readonly property color theirsColor: "#E6EAF5"
+    readonly property string menuShortcut: Qt.platform.os === "osx" ? "⌘G" : "Ctrl+G"
+    visible: live
 
     ListModel { id: laserPingsModel }
+
+    onTurnKeyChanged: {
+        if (turnKey === "") return
+        const mine = turnKey === "host"
+        edge.sweep(mine ? mineColor : theirsColor)
+        toast.show(mine ? qsTr("Tu turno") : qsTr("Turno de %1").arg(duo.guestChar || root.guestLabel),
+            "", mine ? mineColor : theirsColor)
+    }
 
     Connections {
         target: root.duo
         ignoreUnknownSignals: true
         function onLaserPingReceived(x, y, color, label, sender) {
-            const id = Date.now() + Math.floor(Math.random() * 1000)
             laserPingsModel.append({
-                pingId: id,
-                nx: x,
-                ny: y,
-                pingColor: color,
-                pingLabel: label,
-                createdAt: Date.now()
+                nx: x, ny: y, pingColor: color, pingLabel: label, createdAt: Date.now()
             })
         }
+        function onBannerChanged() {
+            if (root.duo && root.duo.bannerMessage.length > 0)
+                toast.show(root.duo.bannerMessage, "", root.duo.bannerAccent || root.mineColor, 3200)
+        }
+        function onStateChanged() { root.syncPresence() }
     }
+
+    // Joins and leaves get one short notice each.
+    property bool lastGuestConnected: false
+    property bool lastActive: false
+    function syncPresence() {
+        if (!duo) return
+        if (duo.active && !lastActive)
+            toast.show(qsTr("Sala %1 abierta").arg(duo.roomCode), qsTr("esperando invitado"), mineColor, 3200)
+        else if (duo.guestConnected && !lastGuestConnected)
+            toast.show(qsTr("%1 se unió").arg(guestLabel), menuShortcut + " " + qsTr("para el menú Duo"), mineColor, 3200)
+        else if (!duo.guestConnected && lastGuestConnected && duo.active)
+            toast.show(qsTr("%1 salió").arg(guestLabel), "", theirsColor, 3200)
+        lastActive = duo.active
+        lastGuestConnected = duo.guestConnected
+    }
+    Component.onCompleted: { lastActive = Boolean(duo && duo.active); lastGuestConnected = Boolean(duo && duo.guestConnected) }
 
     Timer {
         interval: 250
@@ -40,303 +73,117 @@ Item {
         }
     }
 
-    // Optional Laser Capture Surface (ONLY active when Host explicitly toggles Laser ON)
+    // Laser capture, only while the host turned the laser on from the Duo menu.
     MouseArea {
         anchors.fill: parent
-        visible: Boolean(root.duo && root.duo.active && root.duo.laserMode)
+        visible: Boolean(root.live && root.duo.laserMode)
         cursorShape: Qt.CrossCursor
         onPressed: mouse => {
-            if (root.duo && root.width > 0 && root.height > 0) {
+            if (root.duo && root.width > 0 && root.height > 0)
                 root.duo.sendLaserPing(mouse.x / root.width, mouse.y / root.height)
-            }
         }
     }
 
-    // Glowing Animated Laser Pointer Ripples
-    Repeater {
+    DuoLaserPings {
+        anchors.fill: parent
         model: laserPingsModel
-        delegate: Item {
-            id: pingDelegate
-            required property double nx
-            required property double ny
-            required property string pingColor
-            required property string pingLabel
-            x: pingDelegate.nx * root.width
-            y: pingDelegate.ny * root.height
-            z: 10
-
-            Rectangle {
-                id: outerRing
-                anchors.centerIn: parent
-                width: 56; height: 56; radius: 28
-                color: "transparent"
-                border.color: pingDelegate.pingColor
-                border.width: 3
-                scale: 0.4
-                opacity: 1.0
-                SequentialAnimation on scale {
-                    running: true
-                    NumberAnimation { to: 1.85; duration: 1900; easing.type: Easing.OutCubic }
-                }
-                SequentialAnimation on opacity {
-                    running: true
-                    NumberAnimation { to: 0.0; duration: 2100; easing.type: Easing.InQuad }
-                }
-            }
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: 12; height: 12; radius: 6
-                color: pingDelegate.pingColor
-            }
-
-            Rectangle {
-                visible: pingDelegate.pingLabel.length > 0
-                anchors.top: outerRing.bottom
-                anchors.topMargin: 4
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: labelTxt.implicitWidth + 14
-                height: 22
-                radius: 11
-                color: "#DF090B11"
-                border.color: pingDelegate.pingColor
-                Text {
-                    id: labelTxt
-                    anchors.centerIn: parent
-                    text: pingDelegate.pingLabel
-                    color: "#FFFFFF"
-                    font.pixelSize: 11
-                    font.weight: Font.Bold
-                }
-            }
-        }
+        z: 10
     }
 
-    // Compact Top-Center Valkyr Duo Status Pill
-    Rectangle {
-        id: statusPill
+    DuoEdgeGlow {
+        id: edge
+        anchors.fill: parent
+        z: 12
+        // You are watching while the guest plays.
+        resting: root.relayTurns && root.duo.turn === "guest"
+        restColor: root.theirsColor
+    }
+
+    DuoToast {
+        id: toast
         anchors.top: parent.top
-        anchors.topMargin: 16
-        anchors.horizontalCenter: parent.horizontalCenter
-        z: 15
-        height: 36
-        width: pillRow.implicitWidth + 24
-        radius: 18
-        color: "#D90C101C"
-        border.color: !root.duo ? "#9910B981"
-            : root.duo.mode === "copilot" ? "#998B5CF6"
-            : root.duo.mode === "player2" ? "#9938BDF8"
-            : root.duo.turn === "guest" ? "#9938BDF8" : "#9910B981"
-        border.width: 1.2
-
-        Row {
-            id: pillRow
-            anchors.centerIn: parent
-            spacing: 10
-
-            Rectangle {
-                width: 8; height: 8; radius: 4
-                anchors.verticalCenter: parent.verticalCenter
-                color: (root.duo && root.duo.guestConnected)
-                    ? (root.duo.turn === "guest" ? "#38BDF8" : "#10B981")
-                    : "#F59E0B"
-            }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: {
-                    if (!root.duo) return ""
-                    if (!root.duo.guestConnected)
-                        return qsTr("Valkyr Duo · %1").arg(root.duo.roomCode)
-                    if (root.duo.mode === "copilot")
-                        return qsTr("Copiloto · %1").arg(root.duo.guestName || qsTr("Invitado"))
-                    if (root.duo.mode === "player2")
-                        return qsTr("Jugador 2 · %1").arg(root.duo.guestName || qsTr("Invitado"))
-                    if (root.duo.turn === "guest") {
-                        const who = root.duo.guestChar || root.duo.guestName || qsTr("Invitado")
-                        return qsTr("Turno: %1").arg(who)
-                    }
-                    return root.duo.hostChar || qsTr("Tu turno")
-                }
-                color: "#F5F7FF"
-                font.family: DesktopTokens.bodyFont
-                font.pixelSize: 12
-                font.weight: Font.Bold
-            }
-
-            Text {
-                visible: Boolean(root.duo && root.duo.rttMs > 0)
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.duo ? (root.duo.rttMs + " ms") : ""
-                color: "#98A2BD"
-                font.family: Theme.monoFont
-                font.pixelSize: 11
-            }
-
-            Rectangle {
-                visible: Boolean(root.duo && root.duo.guestConnected && root.duo.mode === "relay")
-                width: handoffTxt.implicitWidth + 14
-                height: 24
-                radius: 12
-                anchors.verticalCenter: parent.verticalCenter
-                color: (root.duo && root.duo.turn === "guest") ? "#3810B981" : "#3838BDF8"
-                border.color: (root.duo && root.duo.turn === "guest") ? "#8810B981" : "#8838BDF8"
-                Text {
-                    id: handoffTxt
-                    anchors.centerIn: parent
-                    text: (root.duo && root.duo.turn === "guest") ? qsTr("Recuperar") : qsTr("Ceder")
-                    color: "#FFFFFF"
-                    font.pixelSize: 11
-                    font.weight: Font.Bold
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: if (root.duo) root.duo.toggleTurn()
-                }
-            }
-
-            Rectangle {
-                visible: Boolean(root.duo && root.duo.guestConnected)
-                width: diceTxt.implicitWidth + 14
-                height: 24
-                radius: 12
-                anchors.verticalCenter: parent.verticalCenter
-                color: "#38FFD166"
-                border.color: "#88FFD166"
-                Text {
-                    id: diceTxt
-                    anchors.centerIn: parent
-                    text: qsTr("Dados")
-                    color: "#FFFFFF"
-                    font.pixelSize: 11
-                    font.weight: Font.Bold
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (root.duo) root.duo.openDice()
-                    }
-                }
-            }
-
-            Rectangle {
-                width: laserTxt.implicitWidth + 14
-                height: 24
-                radius: 12
-                anchors.verticalCenter: parent.verticalCenter
-                color: (root.duo && root.duo.laserMode) ? "#55FF3B5C" : "#18FFFFFF"
-                border.color: (root.duo && root.duo.laserMode) ? "#FF3B5C" : "#26FFFFFF"
-                Text {
-                    id: laserTxt
-                    anchors.centerIn: parent
-                    text: qsTr("Láser")
-                    color: "#FFFFFF"
-                    font.pixelSize: 11
-                    font.weight: Font.Bold
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: if (root.duo) root.duo.toggleLaserMode()
-                }
-            }
-        }
-    }
-
-    // Animated Turn Handoff / Panic Banner
-    Rectangle {
-        visible: Boolean(root.duo && root.duo.bannerMessage.length > 0)
-        anchors.top: statusPill.bottom
-        anchors.topMargin: 12
+        anchors.topMargin: 18
         anchors.horizontalCenter: parent.horizontalCenter
         z: 20
-        width: bannerTxt.implicitWidth + 32
-        height: 42
-        radius: 14
-        color: "#EC0F1422"
-        border.color: root.duo ? root.duo.bannerAccent : "#10B981"
-        border.width: 1.5
-        Text {
-            id: bannerTxt
-            anchors.centerIn: parent
-            text: root.duo ? root.duo.bannerMessage : ""
-            color: "#FFFFFF"
-            font.family: DesktopTokens.bodyFont
-            font.pixelSize: 14
-            font.weight: Font.Bold
-        }
     }
 
-    // Floating Control Request Toast (✋ Pedir mando)
+    // The guest asks for the controls: small card at the top, answered here with the mouse or
+    // from Ctrl+G (the menu opens on the answer). It never covers the middle of the game.
     Rectangle {
-        visible: Boolean(root.duo && root.duo.pendingRequestMessage.length > 0)
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 28
+        id: requestCard
+        objectName: "duoControlRequestToast"
+        readonly property bool shown: Boolean(root.duo && root.duo.pendingRequestMessage.length > 0)
+        anchors.top: parent.top
+        anchors.topMargin: toast.shown ? 66 : 18
         anchors.horizontalCenter: parent.horizontalCenter
         z: 25
-        width: reqRow.implicitWidth + 28
-        height: 50
-        radius: 16
-        color: "#F2111626"
-        border.color: "#AA38BDF8"
-        border.width: 1.5
+        width: reqRow.implicitWidth + 24
+        height: 44
+        radius: 22
+        color: "#F00E1018"
+        border.width: 1
+        border.color: Qt.rgba(root.mineColor.r, root.mineColor.g, root.mineColor.b, 0.55)
+        opacity: shown ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: DesktopTokens.motionDuration } }
+        Behavior on anchors.topMargin { NumberAnimation { duration: DesktopTokens.motionDuration } }
+        onShownChanged: if (shown) edge.sweep(root.theirsColor)
 
         Row {
             id: reqRow
             anchors.centerIn: parent
-            spacing: 12
-
+            spacing: 10
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.duo ? root.duo.pendingRequestMessage : ""
-                color: "#FFFFFF"
+                color: Theme.mediaForeground
                 font.family: DesktopTokens.bodyFont
-                font.pixelSize: 14
+                font.pixelSize: 13
                 font.weight: Font.Bold
             }
-
-            Rectangle {
-                width: acceptTxt.implicitWidth + 18
-                height: 32
-                radius: 10
+            Text {
                 anchors.verticalCenter: parent.verticalCenter
-                color: "#CC10B981"
+                text: root.menuShortcut
+                color: Theme.mediaMuted
+                font.family: DesktopTokens.monoFont
+                font.pixelSize: 11
+                font.weight: Font.Bold
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: acceptTxt.implicitWidth + 20
+                height: 28
+                radius: 14
+                color: acceptHover.hovered ? Qt.lighter(root.mineColor, 1.12) : root.mineColor
                 Text {
                     id: acceptTxt
                     anchors.centerIn: parent
-                    text: qsTr("Ceder mando")
-                    color: "#FFFFFF"
+                    text: qsTr("Ceder")
+                    color: Theme.contrastText(root.mineColor)
+                    font.family: DesktopTokens.bodyFont
                     font.pixelSize: 12
                     font.weight: Font.Bold
                 }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: if (root.duo) root.duo.respondControlRequest(true)
-                }
+                HoverHandler { id: acceptHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: if (root.duo) root.duo.respondControlRequest(true) }
             }
-
             Rectangle {
-                width: declineTxt.implicitWidth + 16
-                height: 32
-                radius: 10
                 anchors.verticalCenter: parent.verticalCenter
-                color: "#22FFFFFF"
+                width: declineTxt.implicitWidth + 20
+                height: 28
+                radius: 14
+                color: declineHover.hovered ? "#33FFFFFF" : "#1FFFFFFF"
                 Text {
                     id: declineTxt
                     anchors.centerIn: parent
-                    text: qsTr("Espera")
-                    color: "#CBD5E1"
+                    text: qsTr("Ahora no")
+                    color: Theme.mediaForeground
+                    font.family: DesktopTokens.bodyFont
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
                 }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: if (root.duo) root.duo.respondControlRequest(false)
-                }
+                HoverHandler { id: declineHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: if (root.duo) root.duo.respondControlRequest(false) }
             }
         }
     }

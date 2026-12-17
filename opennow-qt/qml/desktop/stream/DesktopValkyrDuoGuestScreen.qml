@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Window
 import OpenNOW
 import "DuoAvatarCatalog.js" as Catalog
+import "DuoMenuNav.js" as Nav
 
 FocusScope {
     id: root
@@ -29,21 +30,59 @@ FocusScope {
     readonly property string shortcutStats: String(ShellStore.settings.shortcutToggleStats ?? "Ctrl+N")
     readonly property string shortcutMenu: "Ctrl+G"
 
+    readonly property bool relayTurns: Boolean(duo && duo.guestHostConnected && duo.guestMode === "relay")
+    readonly property string turnKey: !relayTurns ? "" : (duo.guestCanControl ? "guest" : "host")
+    readonly property string hostLabel: duo ? (duo.guestHostName || qsTr("Anfitrión")) : ""
+    readonly property color mineColor: Theme.mediaAccent
+    readonly property color theirsColor: "#E6EAF5"
+    readonly property string statusLine: {
+        if (!duo) return ""
+        if (!duo.guestHostConnected) return qsTr("Sala %1 · esperando al anfitrión").arg(duo.guestRoomCode)
+        const ping = duo.guestRttMs > 0 ? " · " + duo.guestRttMs + " ms" : ""
+        if (duo.guestMode === "copilot") return qsTr("Copiloto con %1").arg(hostLabel) + ping
+        if (duo.guestMode === "player2") return qsTr("Jugador 2 con %1").arg(hostLabel) + ping
+        return (duo.guestCanControl ? qsTr("Juegas tú") : qsTr("Juega %1").arg(duo.guestHostChar || hostLabel)) + ping
+    }
+    // The gamepad drives this menu like the stream menu (see Main.syncInputOwnership).
+    Binding { target: ShellStore; property: "duoGuestMenuOpen"; value: root.inSession && root.overlayOpen }
+
+    function keyLabel(sequence) {
+        return Qt.platform.os === "osx" ? String(sequence).replace("Ctrl+", "⌘").replace("Shift+", "⇧") : String(sequence)
+    }
+    function closeMenu() {
+        root.showMenu = false
+        Qt.callLater(root.restoreVideoFocus)
+    }
+    // Relay turns: ask for the controls, or give them back right away ("¡Sálvame!").
+    function turnAction() {
+        if (!root.duo || !root.relayTurns) return
+        if (root.duo.guestCanControl) root.duo.guestPanicHandoff()
+        else if (!root.duo.guestPendingRequest) {
+            root.duo.guestRequestControl()
+            guestToast.show(qsTr("Pediste el mando"), qsTr("%1 decide").arg(root.hostLabel), root.theirsColor)
+        }
+    }
+
     function guestShortcutBindings() {
         return {
             "guide": [root.shortcutMenu],
             "toggle-pointer-lock": [root.shortcutPointer],
             "toggle-stats": [root.shortcutStats],
+            "duo-turn": [root.shortcutTurn],
             "request-exit": [String(ShellStore.settings.shortcutStopStream ?? "Ctrl+Shift+Q")]
         }
     }
+    readonly property string shortcutTurn: "Ctrl+Shift+R"
 
     function applyGuestShortcut(action) {
         if (action === "guide") {
+            root.confirmLeave = false
             root.showMenu = !root.showMenu
             if (!root.showMenu) Qt.callLater(root.restoreVideoFocus)
         } else if (action === "toggle-stats") {
             root.showStats = !root.showStats
+        } else if (action === "duo-turn") {
+            root.turnAction()
         } else if (action === "toggle-pointer-lock") {
             if (Qt.platform.os === "osx") {
                 root.pointerLockWanted = !root.pointerLockWanted
@@ -52,24 +91,37 @@ FocusScope {
             }
             Qt.callLater(root.restoreVideoFocus)
         } else if (action === "request-exit") {
+            root.showMenu = false
             root.confirmLeave = true
         }
     }
 
-    // While the menu or the leave card is open the stream lets go of the mouse; these keep the
-    // same shortcuts working there (the video surface handles them while it has the input).
+    // Guide (or the session chord) on the controller opens / closes the menu, like a stream.
+    Connections {
+        target: typeof ControllerInput !== "undefined" ? ControllerInput : null
+        ignoreUnknownSignals: true
+        function onLocalActionRequested(action) {
+            if (root.visible && root.inSession && !root.confirmLeave) root.applyGuestShortcut("guide")
+        }
+    }
+
+    // When the video surface is not capturing the keyboard (menu open, no keyboard permission,
+    // not your turn) these keep the same shortcuts working; while it captures, it handles them.
+    readonly property bool videoCapturing: Boolean(videoLoader.item && videoLoader.item.captureActive)
     Shortcut {
         sequences: [root.shortcutMenu]
-        enabled: root.inSession && root.overlayOpen
-        onActivated: {
-            root.confirmLeave = false
-            root.applyGuestShortcut("guide")
-        }
+        enabled: root.inSession && (root.overlayOpen || !root.videoCapturing)
+        onActivated: root.applyGuestShortcut("guide")
     }
     Shortcut {
         sequences: [root.shortcutStats]
-        enabled: root.inSession && root.overlayOpen
+        enabled: root.inSession && (root.overlayOpen || !root.videoCapturing)
         onActivated: root.applyGuestShortcut("toggle-stats")
+    }
+    Shortcut {
+        sequences: [root.shortcutTurn]
+        enabled: root.inSession && !root.videoCapturing
+        onActivated: root.applyGuestShortcut("duo-turn")
     }
     // The name is asked up front so the host sees who joined (it used to hide under "Opciones").
     readonly property bool nameReady: guestNickField.text.trim().length > 0
@@ -717,8 +769,9 @@ FocusScope {
                     horizontalAlignment: Text.AlignHCenter
                     text: root.duo && root.duo.guestCanControl
                         ? qsTr("Tienes el mando activo. Usa tu control USB/Bluetooth con latencia mínima.")
-                        : qsTr("Viendo el turno de %1. Pulsa \"Pedir mando\" cuando quieras entrar.").arg(
-                            root.duo ? (root.duo.guestHostChar || root.duo.guestHostName || qsTr("Anfitrión")) : qsTr("Anfitrión"))
+                        : qsTr("Juega %1. Pide el mando con %2 o desde el menú Duo (%3 o Guide).").arg(
+                            root.duo ? (root.duo.guestHostChar || root.hostLabel) : qsTr("Anfitrión"))
+                            .arg(root.keyLabel(root.shortcutTurn)).arg(root.keyLabel(root.shortcutMenu))
                     color: "#98A2BD"
                     font.family: DesktopTokens.bodyFont
                     font.pixelSize: DesktopTokens.px(13)
@@ -787,285 +840,28 @@ FocusScope {
             }
         }
 
-        // Animated Laser Ping Ripples
-        Repeater {
+        DuoLaserPings {
+            anchors.fill: parent
             model: laserPingsModel
-            delegate: Item {
-                id: pingDelegate
-                required property double nx
-                required property double ny
-                required property string pingColor
-                required property string pingLabel
-                x: pingDelegate.nx * stageView.width
-                y: pingDelegate.ny * stageView.height
-                z: 12
-
-                Rectangle {
-                    id: outerRing
-                    anchors.centerIn: parent
-                    width: 56; height: 56; radius: 28
-                    color: "transparent"
-                    border.color: pingDelegate.pingColor
-                    border.width: 3
-                    scale: 0.4
-                    opacity: 1.0
-                    SequentialAnimation on scale {
-                        running: true
-                        NumberAnimation { to: 1.85; duration: 1900; easing.type: Easing.OutCubic }
-                    }
-                    SequentialAnimation on opacity {
-                        running: true
-                        NumberAnimation { to: 0.0; duration: 2100; easing.type: Easing.InQuad }
-                    }
-                }
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 12; height: 12; radius: 6
-                    color: pingDelegate.pingColor
-                }
-                Rectangle {
-                    visible: pingDelegate.pingLabel.length > 0
-                    anchors.top: outerRing.bottom
-                    anchors.topMargin: 4
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: labelTxt.implicitWidth + 14
-                    height: 22
-                    radius: 11
-                    color: "#DF090B11"
-                    border.color: pingDelegate.pingColor
-                    Text {
-                        id: labelTxt
-                        anchors.centerIn: parent
-                        text: pingDelegate.pingLabel
-                        color: "#FFFFFF"
-                        font.pixelSize: 11
-                        font.weight: Font.Bold
-                    }
-                }
-            }
+            z: 12
         }
 
-        // Sleek Floating Top HUD Bar
-        Rectangle {
-            id: guestHudPill
+        // Turn feedback without buttons on the game: a light runs along the edge when the turn
+        // changes, and a barely visible border stays while the host plays.
+        DuoEdgeGlow {
+            id: turnEdge
+            anchors.fill: parent
+            z: 16
+            resting: root.relayTurns && !root.duo.guestCanControl
+            restColor: root.theirsColor
+        }
+
+        DuoToast {
+            id: guestToast
             anchors.top: parent.top
-            anchors.topMargin: 16
-            anchors.horizontalCenter: parent.horizontalCenter
-            z: 18
-            height: 38
-            width: hudRow.implicitWidth + 24
-            radius: 19
-            color: "#DF0C101C"
-            border.width: 1.2
-            border.color: !root.duo ? "#66FFFFFF"
-                : !root.duo.guestHostConnected ? "#88F59E0B"
-                : root.duo.guestMode === "copilot" ? "#998B5CF6"
-                : root.duo.guestMode === "player2" ? "#9938BDF8"
-                : root.duo.guestCanControl ? "#9910B981" : "#6698A2BD"
-
-            Row {
-                id: hudRow
-                anchors.centerIn: parent
-                spacing: 10
-
-                Rectangle {
-                    width: 8; height: 8; radius: 4
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: !root.duo || !root.duo.guestHostConnected ? "#F59E0B"
-                        : root.duo.guestCanControl ? "#10B981" : "#38BDF8"
-                }
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: {
-                        if (!root.duo) return ""
-                        if (!root.duo.guestHostConnected)
-                            return qsTr("Sala %1 · Esperando anfitrión").arg(root.duo.guestRoomCode)
-                        if (root.duo.guestMode === "copilot")
-                            return qsTr("Copiloto activo")
-                        if (root.duo.guestMode === "player2")
-                            return qsTr("Jugador 2")
-                        if (root.duo.guestCanControl) {
-                            const who = root.duo.guestGuestChar || qsTr("Tu turno")
-                            return who === qsTr("Tu turno") ? who : qsTr("Tu turno · %1").arg(who)
-                        }
-                        const hostLabel = root.duo.guestHostChar || root.duo.guestHostName || qsTr("Anfitrión")
-                        return qsTr("Turno de %1").arg(hostLabel)
-                    }
-                    color: "#F5F7FF"
-                    font.family: DesktopTokens.bodyFont
-                    font.pixelSize: 12
-                    font.weight: Font.Bold
-                }
-
-                Text {
-                    visible: Boolean(root.duo && root.duo.guestRttMs > 0)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.duo
-                        ? (root.duo.guestRttMs + " ms · " + root.duo.guestTransportPath.toUpperCase())
-                        : ""
-                    color: "#98A2BD"
-                    font.family: Theme.monoFont
-                    font.pixelSize: 11
-                }
-
-                // Pedir mando (when Relay mode & Host has turn)
-                Rectangle {
-                    visible: Boolean(root.duo && root.duo.guestHostConnected
-                        && root.duo.guestMode === "relay" && !root.duo.guestCanControl)
-                    width: reqBtnTxt.implicitWidth + 16
-                    height: 26
-                    radius: 13
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: root.duo && root.duo.guestPendingRequest ? "#3338BDF8" : "#5538BDF8"
-                    border.color: "#9938BDF8"
-                    Text {
-                        id: reqBtnTxt
-                        anchors.centerIn: parent
-                        text: root.duo && root.duo.guestPendingRequest ? qsTr("Pidiendo...") : qsTr("Pedir mando")
-                        color: "#FFFFFF"
-                        font.pixelSize: 11
-                        font.weight: Font.Bold
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        enabled: Boolean(root.duo && !root.duo.guestPendingRequest)
-                        onClicked: {
-                            if (root.duo) root.duo.guestRequestControl()
-                            root.restoreVideoFocus()
-                        }
-                    }
-                }
-
-                // ¡Sálvame! Panic Handoff (when Relay mode & Guest has turn)
-                Rectangle {
-                    visible: Boolean(root.duo && root.duo.guestHostConnected
-                        && root.duo.guestMode === "relay" && root.duo.guestCanControl)
-                    width: panicBtnTxt.implicitWidth + 16
-                    height: 26
-                    radius: 13
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: "#DDFF3B5C"
-                    Text {
-                        id: panicBtnTxt
-                        anchors.centerIn: parent
-                        text: qsTr("¡Sálvame!")
-                        color: "#FFFFFF"
-                        font.pixelSize: 11
-                        font.weight: Font.Bold
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (root.duo) root.duo.guestPanicHandoff()
-                            root.restoreVideoFocus()
-                        }
-                    }
-                }
-
-                // Dados: decide whose turn it is
-                Rectangle {
-                    visible: Boolean(root.duo && root.duo.guestHostConnected)
-                    width: diceTxt.implicitWidth + 14
-                    height: 26
-                    radius: 13
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: "#38FFD166"
-                    border.color: "#88FFD166"
-                    Text {
-                        id: diceTxt
-                        anchors.centerIn: parent
-                        text: qsTr("Dados")
-                        color: "#FFFFFF"
-                        font.pixelSize: 11
-                        font.weight: Font.Bold
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (root.duo) root.duo.openDice()
-                            root.restoreVideoFocus()
-                        }
-                    }
-                }
-
-                // Láser Toggle
-                Rectangle {
-                    visible: Boolean(root.duo && root.duo.guestActive && !root.duo.guestControllerOnly)
-                    width: laserBtnTxt.implicitWidth + 14
-                    height: 26
-                    radius: 13
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: (root.duo && root.duo.laserMode) ? "#5538BDF8" : "#18FFFFFF"
-                    border.color: (root.duo && root.duo.laserMode) ? "#38BDF8" : "#26FFFFFF"
-                    Text {
-                        id: laserBtnTxt
-                        anchors.centerIn: parent
-                        text: qsTr("Láser")
-                        color: "#FFFFFF"
-                        font.pixelSize: 11
-                        font.weight: Font.Bold
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (root.duo) root.duo.toggleLaserMode()
-                            root.restoreVideoFocus()
-                        }
-                    }
-                }
-
-                // Salir
-                Rectangle {
-                    width: leaveBtnTxt.implicitWidth + 16
-                    height: 26
-                    radius: 13
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: "#22FFFFFF"
-                    border.color: "#38FFFFFF"
-                    Text {
-                        id: leaveBtnTxt
-                        anchors.centerIn: parent
-                        text: qsTr("Salir")
-                        color: "#F5F7FF"
-                        font.pixelSize: 11
-                        font.weight: Font.Bold
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.confirmLeave = true
-                    }
-                }
-            }
-        }
-
-        // Animated Turn / Status Banner
-        Rectangle {
-            visible: Boolean(root.duo && root.duo.bannerMessage.length > 0)
-            anchors.top: guestHudPill.bottom
-            anchors.topMargin: 12
+            anchors.topMargin: 18
             anchors.horizontalCenter: parent.horizontalCenter
             z: 20
-            width: bannerTxt.implicitWidth + 32
-            height: 40
-            radius: 14
-            color: "#EC0F1422"
-            border.color: root.duo ? root.duo.bannerAccent : "#10B981"
-            border.width: 1.5
-            Text {
-                id: bannerTxt
-                anchors.centerIn: parent
-                text: root.duo ? root.duo.bannerMessage : ""
-                color: "#FFFFFF"
-                font.family: DesktopTokens.bodyFont
-                font.pixelSize: 14
-                font.weight: Font.Bold
-            }
         }
     }
 
@@ -1104,125 +900,195 @@ FocusScope {
         }
     }
 
-    // ---- Duo menu (Ctrl+G): frees the mouse and gathers the session actions + shortcuts ----
-    component DuoMenuButton: Rectangle {
-        id: menuBtn
-        property string label: ""
-        property color accent: "#24FFFFFF"
-        signal activated()
-        width: parent ? parent.width : 0
-        height: DesktopTokens.px(38)
-        radius: DesktopTokens.px(10)
-        color: menuBtnArea.containsMouse ? Qt.lighter(menuBtn.accent, 1.3) : menuBtn.accent
-        Text {
-            anchors.centerIn: parent
-            text: menuBtn.label
-            color: "#F5F7FF"
-            font.family: DesktopTokens.bodyFont
-            font.pixelSize: DesktopTokens.px(13)
-            font.weight: Font.Bold
-        }
-        MouseArea {
-            id: menuBtnArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: menuBtn.activated()
-        }
-    }
-
+    // ---- Duo menu (Ctrl+G, or Guide on the controller): frees the mouse and gathers every
+    // session action. Same rows and theme colours as the stream menu; arrows / D-pad move,
+    // Enter / A selects, Esc / B closes. ----
     Rectangle {
+        id: guestMenu
         objectName: "duoGuestMenu"
         anchors.fill: parent
         visible: root.showMenu && root.inSession
         z: 70
         color: "#99000000"
+        readonly property var navItems: [resumeRow, turnActionRow, diceActionRow, laserActionRow,
+            statsActionRow, pointerActionRow, leaveActionRow]
+        onVisibleChanged: if (visible) Qt.callLater(() => {
+            const first = Nav.first(guestMenu.navItems)
+            if (first) first.forceActiveFocus()
+        })
         MouseArea {
             anchors.fill: parent
-            onClicked: {
-                root.showMenu = false
-                Qt.callLater(root.restoreVideoFocus)
-            }
+            onClicked: root.closeMenu()
         }
-        Rectangle {
+        FocusScope {
+            id: menuPanel
             anchors.centerIn: parent
-            width: Math.min(DesktopTokens.px(380), parent.width - DesktopTokens.px(40))
-            height: menuCol.implicitHeight + DesktopTokens.px(40)
-            radius: DesktopTokens.px(20)
-            color: "#161B2E"
-            border.width: 1
-            border.color: "#24FFFFFF"
+            width: Math.min(420, parent.width - 40)
+            height: menuCol.implicitHeight + 40
+            focus: guestMenu.visible
+            Rectangle {
+                anchors.fill: parent
+                radius: 20
+                color: Theme.lightMode ? Theme.shell : "#FC0A0E15"
+                border.width: 1
+                border.color: DesktopTokens.seam
+            }
             MouseArea { anchors.fill: parent }
             Column {
                 id: menuCol
-                anchors.centerIn: parent
-                width: parent.width - DesktopTokens.px(40)
-                spacing: DesktopTokens.px(8)
-                Text {
-                    text: qsTr("Menú Valkyr Duo")
-                    color: "#F5F7FF"
-                    font.family: DesktopTokens.displayFont
-                    font.pixelSize: DesktopTokens.px(18)
-                    font.weight: Font.Black
-                }
-                DuoMenuButton {
-                    label: qsTr("Volver al juego")
-                    accent: "#5510B981"
-                    onActivated: {
-                        root.showMenu = false
-                        Qt.callLater(root.restoreVideoFocus)
+                x: 20; y: 20
+                width: parent.width - 40
+                spacing: 8
+                Row {
+                    width: parent.width
+                    spacing: 12
+                    DuoAvatar {
+                        visible: Boolean(root.duo && root.duo.guestHostAvatar)
+                        width: visible ? 40 : 0
+                        height: 40
+                        anchors.verticalCenter: parent.verticalCenter
+                        avatarId: root.duo ? root.duo.guestHostAvatar : ""
+                        fallbackName: root.hostLabel
+                        ringColor: DesktopTokens.seam
+                    }
+                    Column {
+                        width: parent.width - 52
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        Text {
+                            width: parent.width
+                            text: root.duo && root.duo.guestGameTitle.length > 0 ? root.duo.guestGameTitle : "Valkyr Duo"
+                            color: DesktopTokens.textHigh
+                            font.family: DesktopTokens.displayFont
+                            font.pixelSize: 18
+                            font.weight: Font.Black
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            width: parent.width
+                            text: root.statusLine
+                            color: DesktopTokens.textMuted
+                            font.family: DesktopTokens.bodyFont
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
                     }
                 }
-                DuoMenuButton {
-                    visible: Boolean(root.duo && root.duo.guestHostConnected
-                        && root.duo.guestMode === "relay" && !root.duo.guestCanControl)
-                    label: root.duo && root.duo.guestPendingRequest ? qsTr("Pidiendo el mando...") : qsTr("Pedir mando")
-                    accent: "#5538BDF8"
-                    onActivated: if (root.duo && !root.duo.guestPendingRequest) root.duo.guestRequestControl()
+                Item { width: 1; height: 4 }
+                DuoMenuRow {
+                    id: resumeRow
+                    glyph: "desktop-play.svg"
+                    title: qsTr("Volver al juego")
+                    shortcutText: "Ctrl+G"
+                    onClicked: root.closeMenu()
                 }
-                DuoMenuButton {
-                    visible: Boolean(root.duo && root.duo.guestHostConnected
-                        && root.duo.guestMode === "relay" && root.duo.guestCanControl)
-                    label: qsTr("¡Sálvame! (devolver el mando)")
-                    accent: "#AAFF3B5C"
-                    onActivated: {
-                        if (root.duo) root.duo.guestPanicHandoff()
-                        root.showMenu = false
+                DuoMenuRow {
+                    id: turnActionRow
+                    objectName: "duoGuestTurnRow"
+                    visible: root.relayTurns
+                    enabled: !(root.duo && !root.duo.guestCanControl && root.duo.guestPendingRequest)
+                    tone: root.duo && root.duo.guestCanControl ? "" : "accent"
+                    glyph: root.duo && root.duo.guestCanControl ? "rescue" : "request"
+                    title: !root.duo ? ""
+                        : root.duo.guestCanControl ? qsTr("¡Sálvame! Devolver el mando")
+                        : root.duo.guestPendingRequest ? qsTr("Pidiendo el mando…")
+                        : qsTr("Pedir el mando")
+                    subtitle: !root.duo ? ""
+                        : root.duo.guestCanControl ? qsTr("%1 toma el control al instante").arg(root.hostLabel)
+                        : qsTr("%1 decide si te lo pasa").arg(root.hostLabel)
+                    shortcutText: "Ctrl+Shift+R"
+                    onClicked: {
+                        root.turnAction()
+                        root.closeMenu()
                     }
                 }
-                DuoMenuButton {
+                DuoMenuRow {
+                    id: diceActionRow
                     visible: Boolean(root.duo && root.duo.guestHostConnected)
-                    label: qsTr("Dados")
-                    accent: "#38FFD166"
-                    onActivated: {
+                    glyph: "dice"
+                    title: qsTr("Dados")
+                    subtitle: qsTr("Decidan a la suerte quién juega")
+                    onClicked: {
                         root.showMenu = false
                         if (root.duo) root.duo.openDice()
                     }
                 }
-                DuoMenuButton {
-                    label: root.showStats ? qsTr("Ocultar estadísticas") : qsTr("Ver estadísticas")
-                    onActivated: root.showStats = !root.showStats
+                DuoMenuRow {
+                    id: laserActionRow
+                    visible: Boolean(root.duo && root.duo.guestActive && !root.duo.guestControllerOnly)
+                    glyph: "laser"
+                    title: qsTr("Láser")
+                    subtitle: qsTr("Señala un punto de la pantalla con un clic")
+                    switchVisible: true
+                    switchOn: Boolean(root.duo && root.duo.laserMode)
+                    onClicked: if (root.duo) root.duo.toggleLaserMode()
                 }
-                DuoMenuButton {
-                    label: qsTr("Salir de la partida")
-                    accent: "#33FF3B5C"
-                    onActivated: {
+                DuoMenuRow {
+                    id: statsActionRow
+                    glyph: "desktop-sliders.svg"
+                    title: qsTr("Estadísticas")
+                    switchVisible: true
+                    switchOn: root.showStats
+                    shortcutText: root.shortcutStats
+                    onClicked: root.showStats = !root.showStats
+                }
+                DuoMenuRow {
+                    id: pointerActionRow
+                    visible: root.kbmAllowed && Qt.platform.os === "osx"
+                    glyph: "desktop-lock.svg"
+                    title: qsTr("Atrapar el mouse en el juego")
+                    switchVisible: true
+                    switchOn: root.pointerLockWanted
+                    shortcutText: root.shortcutPointer
+                    onClicked: root.pointerLockWanted = !root.pointerLockWanted
+                }
+                Text {
+                    width: parent.width
+                    visible: !root.kbmAllowed
+                    topPadding: 2
+                    text: qsTr("El anfitrión no activó «Teclado y ratón del invitado»: juega con mando.")
+                    color: DesktopTokens.textMuted
+                    font.family: DesktopTokens.bodyFont
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+                Item { width: 1; height: 4 }
+                DuoMenuRow {
+                    id: leaveActionRow
+                    tone: "danger"
+                    glyph: "desktop-logout.svg"
+                    title: qsTr("Salir de la partida")
+                    shortcutText: String(ShellStore.settings.shortcutStopStream ?? "Ctrl+Shift+Q")
+                    onClicked: {
                         root.showMenu = false
                         root.confirmLeave = true
                     }
                 }
-                Text {
-                    width: parent.width
-                    topPadding: DesktopTokens.px(6)
-                    wrapMode: Text.WordWrap
-                    color: "#98A2BD"
-                    font.family: DesktopTokens.bodyFont
-                    font.pixelSize: DesktopTokens.px(11)
-                    text: qsTr("%1 menú · %2 soltar / atrapar el mouse · %3 estadísticas")
-                        .arg(root.shortcutMenu).arg(root.shortcutPointer).arg(root.shortcutStats)
-                        + (root.kbmAllowed ? ""
-                            : "\n" + qsTr("El anfitrión no activó «Permitir teclado y ratón»: puedes jugar con mando."))
+                Row {
+                    topPadding: 6
+                    spacing: 16
+                    readonly property bool pad: AppController.inputMode === "controller"
+                    DesktopKeyHint { visible: !parent.pad; keyText: "↑ ↓"; shortcut: "Up+Down"; label: qsTr("Move"); compact: true }
+                    DesktopKeyHint { visible: !parent.pad; keyText: "Enter"; label: qsTr("Select"); compact: true }
+                    DesktopKeyHint { visible: !parent.pad; keyText: "Esc"; label: qsTr("Back"); compact: true }
+                    ControllerGlyph { visible: parent.pad; glyph: "A"; label: qsTr("Select"); glyphSize: 18; labelPixelSize: 11; labelWeight: Font.DemiBold; glyphColor: DesktopTokens.mint }
+                    ControllerGlyph { visible: parent.pad; glyph: "B"; label: qsTr("Back"); glyphSize: 18; labelPixelSize: 11; labelWeight: Font.DemiBold; glyphColor: DesktopTokens.danger }
                 }
+            }
+            Keys.onPressed: event => {
+                let target = null
+                if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back || event.key === Qt.Key_Menu) {
+                    root.closeMenu()
+                    event.accepted = true
+                    return
+                }
+                if (event.key === Qt.Key_Up) target = Nav.next(guestMenu.navItems, "up")
+                else if (event.key === Qt.Key_Down) target = Nav.next(guestMenu.navItems, "down")
+                else if (event.key === Qt.Key_Tab) target = Nav.next(guestMenu.navItems, "down")
+                else if (event.key === Qt.Key_Backtab) target = Nav.next(guestMenu.navItems, "up")
+                else return
+                if (target) target.forceActiveFocus()
+                event.accepted = true
             }
         }
     }
@@ -1268,50 +1134,41 @@ FocusScope {
         }
     }
 
-    // ---- Short hint the first time the guest gets keyboard and mouse in a session ----
-    Rectangle {
-        id: kbmHint
-        objectName: "duoGuestKbmHint"
-        property bool shown: false
-        visible: shown && root.inSession && !root.overlayOpen
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: DesktopTokens.px(18)
-        anchors.horizontalCenter: parent.horizontalCenter
-        z: 55
-        width: kbmHintText.implicitWidth + DesktopTokens.px(28)
-        height: DesktopTokens.px(34)
-        radius: DesktopTokens.px(17)
-        color: "#D90C101C"
-        border.width: 1
-        border.color: root.kbmAllowed ? "#6610B981" : "#88F59E0B"
-        Text {
-            id: kbmHintText
-            anchors.centerIn: parent
-            color: "#F5F7FF"
-            font.family: DesktopTokens.bodyFont
-            font.pixelSize: DesktopTokens.px(12)
-            text: root.kbmAllowed
-                ? qsTr("Teclado y ratón activos · %1 suelta el mouse · %2 menú · %3 estadísticas")
-                    .arg(root.shortcutPointer).arg(root.shortcutMenu).arg(root.shortcutStats)
-                : qsTr("El anfitrión no activó «Permitir teclado y ratón» · juega con mando · %1 menú").arg(root.shortcutMenu)
-        }
-        Timer {
-            id: kbmHintTimer
-            interval: 7000
-            onTriggered: kbmHint.shown = false
-        }
-        function flash() {
-            shown = true
-            kbmHintTimer.restart()
-        }
-    }
+    // ---- Short notices instead of anything fixed at the bottom of the game ----
     readonly property bool kbmHintKey: Boolean(duo && duo.guestCanControl) && kbmAllowed
-    onKbmHintKeyChanged: if (inSession && duo && duo.guestCanControl) kbmHint.flash()
+    onKbmHintKeyChanged: if (kbmHintKey && inSession)
+        guestToast.show(qsTr("Teclado y ratón activos"),
+            qsTr("%1 suelta el mouse · %2 menú").arg(root.keyLabel(root.shortcutPointer)).arg(root.keyLabel(root.shortcutMenu)),
+            root.mineColor, 4200)
+    onTurnKeyChanged: {
+        if (turnKey === "" || !inSession) return
+        const mine = turnKey === "guest"
+        turnEdge.sweep(mine ? mineColor : theirsColor)
+        guestToast.show(mine ? qsTr("Tu turno") : qsTr("Turno de %1").arg(root.duo.guestHostChar || root.hostLabel),
+            mine && !kbmAllowed ? qsTr("juega con mando") : "", mine ? mineColor : theirsColor)
+    }
     onInSessionChanged: {
         if (!inSession) {
             showMenu = false
             showStats = false
             pointerLockWanted = true
+            welcomed = false
+        }
+    }
+    // First video frame: say once where the menu is, then keep the screen clean.
+    property bool welcomed: false
+    readonly property bool videoReady: Boolean(duo && duo.guestActive && (duo.guestHasVideo || duo.guestControllerOnly))
+    onVideoReadyChanged: if (videoReady && !welcomed) {
+        welcomed = true
+        guestToast.show(qsTr("Conectado con %1").arg(root.hostLabel),
+            qsTr("%1 o Guide en el mando: menú Duo").arg(root.keyLabel(root.shortcutMenu)), root.mineColor, 4200)
+    }
+    Connections {
+        target: root.duo
+        ignoreUnknownSignals: true
+        function onBannerChanged() {
+            if (root.inSession && root.duo.bannerMessage.length > 0)
+                guestToast.show(root.duo.bannerMessage, "", root.duo.bannerAccent || root.mineColor, 3200)
         }
     }
 
