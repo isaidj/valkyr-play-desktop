@@ -81,7 +81,17 @@ function chime(win) {
     }
   });
 }
-const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* not allowed here */ } };
+// Vibration only after the player touched the page, never in the profile picker, and at most every 120 ms,
+// so a die stuck against a wall can never make the phone buzz without end.
+let buzzAt = 0;
+const buzz = (ms) => {
+  if (PICK) return;
+  const now = performance.now();
+  if (now - buzzAt < 120) return;
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+  buzzAt = now;
+  try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* not allowed here */ }
+};
 
 // ---------- Renderer / scene ----------
 const host = $('table');
@@ -207,19 +217,7 @@ const tray = { minX: -6, maxX: 6, minZ: -3.5, maxZ: 3.5, portrait: false };
 const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
 function groundAt(nx, ny) { ray.setFromCamera(new THREE.Vector2(nx, ny), camera); return ray.ray.intersectPlane(ground, hit) ? hit.clone() : null; }
 
-function layoutTray() {
-  const w = host.clientWidth, h = host.clientHeight, aspect = w / h;
-  tray.portrait = aspect < 1;
-  // Portrait looks down more steeply so the narrow screen still holds a usable tray.
-  if (tray.portrait) { camHome.set(0, 16, 4.2); camera.fov = 46; } else { camHome.set(0, 10.5, 9.2); camera.fov = 36; }
-  camera.aspect = aspect; camera.position.copy(camHome); camera.lookAt(lookHome); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
-  // Keep dice clear of the title/cards on top and the buttons/banner at the bottom.
-  const topNy = 1 - 2 * (tray.portrait ? 190 : 140) / h, botNy = -1 + 2 * (tray.portrait ? 240 : 170) / h;
-  const corners = [groundAt(-0.94, topNy), groundAt(0.94, topNy), groundAt(-0.94, botNy), groundAt(0.94, botNy)].filter(Boolean);
-  const m = 0.55;
-  tray.minX = Math.max(...corners.filter((c, i) => i % 2 === 0).map((c) => c.x)) + m;
-  tray.maxX = Math.min(...corners.filter((c, i) => i % 2 === 1).map((c) => c.x)) - m;
-  tray.minZ = corners[0].z + m; tray.maxZ = Math.min(corners[2].z, corners[3].z) - m;
+function placeWalls() {
   const cx = (tray.minX + tray.maxX) / 2, cz = (tray.minZ + tray.maxZ) / 2;
   walls[0].position.set(tray.maxX, 0, cz); walls[0].quaternion.setFromEuler(0, -Math.PI / 2, 0);
   walls[1].position.set(tray.minX, 0, cz); walls[1].quaternion.setFromEuler(0, Math.PI / 2, 0);
@@ -227,11 +225,38 @@ function layoutTray() {
   walls[3].position.set(cx, 0, tray.minZ); walls[3].quaternion.setFromEuler(0, 0, 0);
   walls[4].position.set(cx, 7, cz); walls[4].quaternion.setFromEuler(Math.PI / 2, 0, 0); // ceiling
   trayLine.geometry.setFromPoints([new THREE.Vector3(tray.minX - 0.5, 0, tray.minZ - 0.5), new THREE.Vector3(tray.maxX + 0.5, 0, tray.minZ - 0.5), new THREE.Vector3(tray.maxX + 0.5, 0, tray.maxZ + 0.5), new THREE.Vector3(tray.minX - 0.5, 0, tray.maxZ + 0.5)]);
+}
+
+placeWalls(); // default tray until the page has a real size
+
+// Returns false (and keeps the last good layout) while the page has no real size yet: an Android WebView
+// in a dialog first lays out at a height near 0, and a tray built from that traps the dice in the walls.
+function layoutTray() {
+  const w = host.clientWidth, h = host.clientHeight, aspect = w / h;
+  if (!(w >= 120 && h >= 160)) return false;
+  tray.portrait = aspect < 1;
+  // Portrait looks down more steeply so the narrow screen still holds a usable tray.
+  if (tray.portrait) { camHome.set(0, 16, 4.2); camera.fov = 46; } else { camHome.set(0, 10.5, 9.2); camera.fov = 36; }
+  camera.aspect = aspect; camera.position.copy(camHome); camera.lookAt(lookHome); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  // Keep dice clear of the title/cards on top and the buttons/banner at the bottom.
+  let topNy = 1 - 2 * (tray.portrait ? 190 : 140) / h, botNy = -1 + 2 * (tray.portrait ? 240 : 170) / h;
+  if (topNy - botNy < 0.4) { topNy = 0.6; botNy = -0.6; } // too short for the margins: use the middle of the screen
+  const corners = [groundAt(-0.94, topNy), groundAt(0.94, topNy), groundAt(-0.94, botNy), groundAt(0.94, botNy)];
+  if (corners.some((c) => !c)) return false;
+  const m = 0.55;
+  const next = {
+    minX: Math.max(corners[0].x, corners[2].x) + m, maxX: Math.min(corners[1].x, corners[3].x) - m,
+    minZ: corners[0].z + m, maxZ: Math.min(corners[2].z, corners[3].z) - m,
+  };
+  if (!(next.maxX - next.minX > 2.4 && next.maxZ - next.minZ > 2.4)) return false;
+  Object.assign(tray, next);
+  placeWalls();
   // Pull back in any die that is now outside.
   for (const d of Object.values(dice || {})) {
     const p = d.body.position;
     if (p.x < tray.minX || p.x > tray.maxX || p.z < tray.minZ || p.z > tray.maxZ) { p.x = clamp(p.x, tray.minX + 0.6, tray.maxX - 0.6); p.z = clamp(p.z, tray.minZ + 0.6, tray.maxZ - 0.6); p.y = 1.5; d.body.wakeUp(); }
   }
+  return true;
 }
 
 // ---------- Dice ----------
@@ -283,7 +308,7 @@ function makeDie(who) {
     const at = { x: body.position.x, y: Math.max(0.1, body.position.y - 0.45), z: body.position.z };
     burst(at, [p.color, '#ffffff', '#ffd166'], Math.round(6 + s * 28), 2 + s * 5, 0.9, 0.55);
     if (style === 'toon') { fx.impact(at, p.color, s); d.squash = Math.max(d.squash, s); }
-    if (s > 0.35) { shockwave(at, p.color, s); shake = Math.min(0.25, shake + s * 0.18); buzz(Math.round(8 + s * 22)); }
+    if (s > 0.35) { shockwave(at, p.color, s); shake = Math.min(0.25, shake + s * 0.18); if (d.status === 'rolling') buzz(Math.round(8 + s * 22)); }
   });
   return d;
 }
@@ -759,9 +784,9 @@ for (const who of ['host', 'guest']) {
 $('again').addEventListener('click', newRound);
 
 function resize() {
-  renderer.setSize(host.clientWidth, host.clientHeight, false);
   const wasPortrait = tray.portrait;
-  layoutTray();
+  if (!layoutTray()) return; // no real size yet: wait for the next resize
+  renderer.setSize(host.clientWidth, host.clientHeight, false);
   if (wasPortrait !== tray.portrait || !resize.done) { for (const d of Object.values(dice)) if (d.status !== 'charging') placeAtSide(d); resize.done = true; }
 }
 new ResizeObserver(resize).observe(host);
@@ -773,7 +798,8 @@ if (DUO) {
   $('close').addEventListener('click', () => duoPost({ op: 'close' }));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && skinsPanel.hidden) duoPost({ op: 'close' }); });
 }
-resize(); setStyle('toon'); applyLook('host'); applyLook('guest'); setBackdrop(!!DUO); ui(); step();
+try { resize(); } catch (e) { console.error(e); }
+setStyle('toon'); applyLook('host'); applyLook('guest'); setBackdrop(!!DUO); ui(); step();
 if (DUO) { duoPost({ op: 'ready' }); duoPost({ op: 'look', look: { ...looks[DUO] } }); }
 if (PICK) {
   document.documentElement.dataset.pick = '1';
