@@ -18,7 +18,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       SDL_VERSION: release-3.2.30
-      OPENNOW_BUILD_VERSION: "1.0.25"
+      OPENNOW_BUILD_VERSION: "1.0.26"
       # Public half of the in-app update signing key V2 (safe to publish). The private half is
       # the VALKYR_UPDATE_ED25519_PRIVATE_KEY_V2 repository secret and the same key is kept on the
       # release Mac, so releases can be signed there or here.
@@ -147,9 +147,9 @@ jobs:
           ls -la build/qt-packages
           DMG=$(find build/qt-packages -maxdepth 1 -name '*.dmg' -print -quit)
           test -n "$DMG"
-          cp "$DMG" "build/qt-packages/Valkyr-Play-1.0.25-macOS-arm64.dmg"
-          hdiutil verify "build/qt-packages/Valkyr-Play-1.0.25-macOS-arm64.dmg"
-          shasum -a 256 "build/qt-packages/Valkyr-Play-1.0.25-macOS-arm64.dmg" > "build/qt-packages/Valkyr-Play-1.0.25-macOS-arm64.dmg.sha256"
+          cp "$DMG" "build/qt-packages/Valkyr-Play-1.0.26-macOS-arm64.dmg"
+          hdiutil verify "build/qt-packages/Valkyr-Play-1.0.26-macOS-arm64.dmg"
+          shasum -a 256 "build/qt-packages/Valkyr-Play-1.0.26-macOS-arm64.dmg" > "build/qt-packages/Valkyr-Play-1.0.26-macOS-arm64.dmg.sha256"
 
       - name: Sign in-app update manifest
         env:
@@ -164,16 +164,16 @@ jobs:
           "$OPENSSL" version
           export OPENSSL
           python3 scripts/valkyr-sign-update.py "$OPENNOW_BUILD_VERSION" \
-            build/qt-packages/Valkyr-Play-1.0.25-macOS-arm64.dmg
+            build/qt-packages/Valkyr-Play-1.0.26-macOS-arm64.dmg
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
           name: Valkyr-Play-macOS-arm64-DMG
           path: |
-            build/qt-packages/Valkyr-Play-1.0.25-macOS-arm64.dmg
-            build/qt-packages/Valkyr-Play-1.0.25-macOS-arm64.dmg.sha256
-            build/qt-packages/Valkyr-Play-1.0.25-macOS-arm64.dmg.manifest.json
+            build/qt-packages/Valkyr-Play-1.0.26-macOS-arm64.dmg
+            build/qt-packages/Valkyr-Play-1.0.26-macOS-arm64.dmg.sha256
+            build/qt-packages/Valkyr-Play-1.0.26-macOS-arm64.dmg.manifest.json
           retention-days: 30
 
       - name: Publish GitHub Release
@@ -184,14 +184,14 @@ jobs:
         run: |
           # No "-valkyr-play" suffix: clients up to 1.0.21 compare the tag-derived version with the
           # signed manifest as plain strings, so a suffixed tag makes their in-app update fail.
-          TAG="v1.0.25"
-          NOTES="Valkyr Play v1.0.25 · Valkyr Duo: el sonido del invitado ya no se corta cuando se pierde un paquete en la red (antes se quedaba unos 300 ms en silencio y luego llegaba de golpe). Los huecos se rellenan con sonido que suena continuo en lugar de clics, también en los streams normales de GeForce NOW en Mac."
+          TAG="v1.0.26"
+          NOTES="Valkyr Play v1.0.26 · Valkyr Duo: pasa la transmisión original de GeForce NOW al equipo de tu invitado cuando los dos tienen la app de escritorio con tu misma cuenta. Recibe el stream directo de NVIDIA (mejor calidad, menos lag) y tú, que sigues siendo el anfitrión, recibes su retransmisión. Desde el menú Ctrl+G puedes retomarla cuando quieras. El cambio se ve en una pantalla de transición con los pasos en vivo y, si algo falla, la partida vuelve sola a tu equipo. Solo escritorio por ahora."
           gh release create "$TAG" \
-            --title "Valkyr Play v1.0.25 — Audio de Duo sin cortes" \
+            --title "Valkyr Play v1.0.26 — Pasar la transmisión original en Duo" \
             --target "$GITHUB_SHA" \
             --notes "$NOTES" 2>/dev/null || true
           gh release upload "$TAG" \
-            build/qt-packages/Valkyr-Play-1.0.25-macOS-arm64.dmg \
-            build/qt-packages/Valkyr-Play-1.0.25-macOS-arm64.dmg.sha256 \
-            build/qt-packages/Valkyr-Play-1.0.25-macOS-arm64.dmg.manifest.json \
+            build/qt-packages/Valkyr-Play-1.0.26-macOS-arm64.dmg \
+            build/qt-packages/Valkyr-Play-1.0.26-macOS-arm64.dmg.sha256 \
+            build/qt-packages/Valkyr-Play-1.0.26-macOS-arm64.dmg.manifest.json \
             --clobber
