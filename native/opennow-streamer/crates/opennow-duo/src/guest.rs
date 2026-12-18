@@ -717,6 +717,11 @@ fn run_duo_guest_loop(
     );
     let emit_event = session_log.wrap_events(emit_event);
     let mut media_window = MediaWindow::default();
+    let mut previous_media = [None::<Instant>; 2];
+    let mut gaps = [0u128; 2];
+    let mut max_input_batch = 0usize;
+    let mut reports = 0usize;
+    let mut advice_until = None::<Instant>;
     let mut max_excess_ms: i64 = 0;
     let mut last_stats_at = Instant::now();
     let mut state = GuestDuoState::new(nickname.clone(), controller_only);
@@ -918,6 +923,11 @@ fn run_duo_guest_loop(
                         {
                             congestion_reports.push(report);
                         }
+                        let lane = usize::from(frame.codec == DuoMediaCodec::Opus);
+                        let received = Instant::now();
+                        if let Some(last) = previous_media[lane].replace(received) {
+                            gaps[lane] = gaps[lane].max(received.duration_since(last).as_millis());
+                        }
                         max_excess_ms = max_excess_ms.max(delay_tracker.excess_ms());
                         if frame.codec == DuoMediaCodec::Opus {
                             media_window.audio_frames += 1;
@@ -1037,6 +1047,7 @@ fn run_duo_guest_loop(
         }
 
         for report in congestion_reports {
+            reports += usize::from(matches!(report, CongestionReport::Congested(_)));
             send_guest_control(&mut ws, &mut rtc_guest, &report.to_json());
             emit_event(json!({
                 "type": "valkyr-duo-guest-event",
@@ -1060,6 +1071,26 @@ fn run_duo_guest_loop(
                     obj.insert("link".into(), link_stats_json(rtc.link_stats()));
                 }
             }
+            // Local telemetry only. Include an ongoing gap even if no frame arrived.
+            for (i, last) in previous_media.iter().enumerate() {
+                if let Some(last) = last {
+                    gaps[i] = gaps[i].max(stats_now.duration_since(*last).as_millis());
+                }
+            }
+            if reports >= 2 {
+                advice_until = Some(stats_now + Duration::from_secs(20));
+            }
+            let health = json!({
+                "type": "valkyr-duo-guest-event", "event": "health",
+                "videoGap": gaps[0], "audioGap": gaps[1], "inputBatch": max_input_batch,
+                "peak": max_excess_ms, "reports": reports,
+                "advise": advice_until.is_some_and(|end| stats_now < end)
+            });
+            session_log.write("health", health.clone());
+            emit_event(health);
+            gaps = [0; 2];
+            reports = 0;
+            max_input_batch = 0;
             session_log.write("stats", sample.clone());
             // The host logs it too, so its file has both sides on one clock. Old hosts ignore it.
             if let Some(obj) = sample.as_object_mut() {
@@ -1158,7 +1189,10 @@ fn run_duo_guest_loop(
         let mut latest_pad: Option<DuoGamepadState> = None;
         let mut latest_abs: Option<Value> = None;
 
+        let mut input_batch = 0;
         while let Some(captured) = captured_input.take() {
+            input_batch += 1;
+            max_input_batch = max_input_batch.max(input_batch);
             if !can_control {
                 continue;
             }

@@ -716,6 +716,11 @@ void ValkyrDuoController::handleStreamerResponse(const QJsonObject &response)
 void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
 {
     const auto kind = event.value(u"event"_s).toString();
+    if (kind == u"health"_s) {
+        m_guestHealth = event.toVariantMap();
+        emit guestHealthChanged();
+        return;
+    }
     if (kind == u"status"_s) {
         m_guestActive = event.value(u"active"_s).toBool(false);
         m_guestConnecting = event.value(u"connecting"_s).toBool(false);
@@ -723,6 +728,10 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
         const auto resolvedRelay = event.value(u"relayUrl"_s).toString().trimmed();
         rememberResolvedRelay(resolvedRelay);
         m_guestHostConnected = event.value(u"hostConnected"_s).toBool(false);
+        if (!m_guestHostConnected && !m_guestHealth.isEmpty()) {
+            m_guestHealth.clear();
+            emit guestHealthChanged();
+        }
         m_guestHostName = event.value(u"hostName"_s).toString(u"Anfitrión"_s);
         m_guestHostAvatar = sanitizeAvatarId(event.value(u"hostAvatar"_s).toString());
         m_guestMode = event.value(u"mode"_s).toString(u"relay"_s);

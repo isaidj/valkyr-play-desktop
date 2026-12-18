@@ -69,6 +69,7 @@ class ValkyrDuoController final : public QObject
     Q_PROPERTY(bool guestCanControl READ guestCanControl NOTIFY guestStateChanged)
     Q_PROPERTY(bool guestPendingRequest READ guestPendingRequest NOTIFY guestStateChanged)
     Q_PROPERTY(QString guestTransportPath READ guestTransportPath NOTIFY guestStateChanged)
+    Q_PROPERTY(QVariantMap guestHealth MEMBER m_guestHealth NOTIFY guestHealthChanged)
     Q_PROPERTY(int guestRttMs READ guestRttMs NOTIFY guestRttChanged)
     // Dice round ("who plays?") open on this side; role is "host" or "guest".
     Q_PROPERTY(bool diceOpen READ diceOpen NOTIFY diceOpenChanged)
@@ -197,6 +198,7 @@ signals:
     void stateChanged();
     void rttChanged();
     void guestStateChanged();
+    void guestHealthChanged();
     void guestRttChanged();
     void configChanged();
     void errorChanged();
@@ -296,6 +298,7 @@ private:
     bool m_guestCanControl = false;
     bool m_guestPendingRequest = false;
     QString m_guestTransportPath = QStringLiteral("wss");
+    QVariantMap m_guestHealth;
     int m_guestRttMs = -1;
     bool m_diceOpen = false;
     QString m_diceRole;

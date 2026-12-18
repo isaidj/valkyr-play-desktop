@@ -23,6 +23,7 @@ FocusScope {
     // Ctrl+G opens the Duo menu (and frees the mouse), F8 frees/locks the mouse, Ctrl+N shows stats.
     property bool showMenu: false
     property bool showStats: false
+    readonly property var health: duo ? duo.guestHealth || ({}) : ({})
     property bool pointerLockWanted: true
     readonly property bool kbmAllowed: Boolean(duo && duo.guestAllowKbMouse)
     readonly property bool overlayOpen: showMenu || confirmLeave
@@ -1053,7 +1054,7 @@ FocusScope {
                 DuoMenuRow {
                     id: statsActionRow
                     glyph: "desktop-sliders.svg"
-                    title: qsTr("Estadísticas")
+                    title: root.health.advise ? qsTr("Red saturada · ver datos") : qsTr("Estadísticas")
                     switchVisible: true
                     switchOn: root.showStats
                     shortcutText: root.shortcutStats
@@ -1142,6 +1143,9 @@ FocusScope {
                 model: root.duo ? [
                     qsTr("Ping al anfitrión: %1").arg(root.duo.guestRttMs > 0 ? root.duo.guestRttMs + " ms" : "—"),
                     qsTr("Ruta: %1").arg(String(root.duo.guestTransportPath || "").toUpperCase()),
+                    root.health.peak === undefined ? "" : qsTr("Pico de cola %1 ms · lote de entrada %2").arg(root.health.peak).arg(root.health.inputBatch),
+                    root.health.videoGap || root.health.audioGap ? qsTr("Intervalo máx. vídeo/audio %1/%2 ms").arg(root.health.videoGap).arg(root.health.audioGap) : "",
+                    root.health.advise ? qsTr("Próxima sesión · pide bajar a 15 Mbps si supera 15") : "",
                     qsTr("Modo: %1 · turno: %2").arg(root.duo.guestMode).arg(root.duo.guestTurn),
                     qsTr("Video: %1").arg(root.duo.guestControllerOnly ? qsTr("solo mando")
                         : root.duo.guestHasVideo ? qsTr("recibiendo") : qsTr("esperando")),
@@ -1149,7 +1153,7 @@ FocusScope {
                         : !root.duo.guestCanControl ? qsTr("permitido, esperando tu turno")
                         : videoLoader.item && videoLoader.item.captureActive ? qsTr("activo") : qsTr("haz clic en el video")),
                     qsTr("%1 oculta · %2 menú").arg(root.shortcutStats).arg(root.shortcutMenu)
-                ] : []
+                ].filter(line => line.length > 0) : []
                 delegate: Text {
                     required property string modelData
                     text: modelData

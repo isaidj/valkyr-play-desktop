@@ -110,6 +110,10 @@ impl ArrivalDelayTracker {
             .last_sample_at
             .map(|last| now.saturating_duration_since(last).as_secs_f64())
             .unwrap_or(0.0);
+        // Unobserved time cannot establish that a queue persisted.
+        if elapsed_s > 0.100 {
+            self.above_since = None;
+        }
         self.last_sample_at = Some(now);
 
         let Some(baseline) = self.baseline_ms else {
@@ -252,6 +256,18 @@ impl CongestionDrain {
 mod tests {
     use super::*;
     use std::collections::VecDeque;
+
+    #[test]
+    fn silence_is_not_evidence_of_a_sustained_queue() {
+        let mut tracker = ArrivalDelayTracker::new();
+        let start = Instant::now();
+        for (ms, delay) in [(0, 0), (10, 150), (260, 300), (280, 0)] {
+            assert_eq!(
+                tracker.observe(start + Duration::from_millis(ms), delay),
+                None
+            );
+        }
+    }
 
     #[test]
     fn severe_queue_gets_early_feedback() {
