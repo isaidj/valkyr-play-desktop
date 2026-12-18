@@ -268,6 +268,28 @@ fn guest_keyboard_mouse_and_cursor_cross_a_real_duo_session() {
         "key went through with keyboard/mouse off"
     );
 
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let found = guest_events
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|event| event["event"] == "health")
+            .cloned();
+        if let Some(health) = found {
+            let wire = serde_json::to_string(&health).unwrap();
+            let parsed: Value = serde_json::from_str(&wire).unwrap();
+            assert_eq!(parsed["type"], "valkyr-duo-guest-event");
+            for key in ["videoGap", "audioGap", "inputBatch", "reports", "peak"] {
+                assert!(parsed[key].is_u64(), "{key}: {wire}");
+            }
+            assert!(parsed["advise"].is_boolean());
+            println!("HEALTH_JSON={wire}");
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "missing health event");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     guest.stop();
     host.stop();
 }
