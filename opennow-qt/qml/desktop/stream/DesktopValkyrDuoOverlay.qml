@@ -41,11 +41,11 @@ Item {
     function syncPresence() {
         if (!duo) return
         if (duo.active && !lastActive)
-            toast.show(qsTr("Sala %1 abierta").arg(duo.roomCode), qsTr("esperando invitado"), mineColor, 3200)
+            toast.show(qsTr("Sala %1 abierta").arg(duo.roomCode), qsTr("esperando invitado"), mineColor, 1900)
         else if (duo.guestConnected && !lastGuestConnected)
-            toast.show(qsTr("%1 se unió").arg(guestLabel), menuShortcut + " " + qsTr("para el menú Duo"), mineColor, 3200)
+            toast.show(qsTr("%1 se unió").arg(guestLabel), menuShortcut, mineColor, 1900)
         else if (!duo.guestConnected && lastGuestConnected && duo.active)
-            toast.show(qsTr("%1 salió").arg(guestLabel), "", theirsColor, 3200)
+            toast.show(qsTr("%1 salió").arg(guestLabel), "", theirsColor, 1900)
         lastActive = duo.active
         lastGuestConnected = duo.guestConnected
     }
@@ -108,7 +108,7 @@ Item {
         anchors.topMargin: toast.shown ? 66 : 18
         anchors.horizontalCenter: parent.horizontalCenter
         z: 25
-        width: reqRow.implicitWidth + 24
+        width: Math.min(parent.width, reqRow.implicitWidth + 24)
         height: 44
         radius: 22
         color: "#F00E1018"
@@ -127,6 +127,8 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.duo ? root.duo.pendingRequestMessage : ""
+                width: Math.min(implicitWidth, Math.max(60, root.width * 0.42))
+                elide: Text.ElideRight
                 color: Theme.mediaForeground
                 font.family: DesktopTokens.bodyFont
                 font.pixelSize: 13

@@ -157,7 +157,14 @@ impl ArrivalDelayTracker {
             return None;
         }
         let since = *self.above_since.get_or_insert(now);
-        if now.duration_since(since) < SUSTAIN {
+        // Keep the jitter filter for moderate excursions. At twice the queue
+        // threshold, use half the observation window to limit overshoot.
+        let sustain = if excess >= 2 * EXCESS_THRESHOLD_MS {
+            SUSTAIN / 2
+        } else {
+            SUSTAIN
+        };
+        if now.duration_since(since) < sustain {
             return None;
         }
         self.above_since = None;
@@ -245,6 +252,29 @@ impl CongestionDrain {
 mod tests {
     use super::*;
     use std::collections::VecDeque;
+
+    #[test]
+    fn severe_queue_gets_early_feedback() {
+        let mut tracker = ArrivalDelayTracker::new();
+        let start = Instant::now();
+        for (ms, delay) in [
+            (0, 0),
+            (10, 280),
+            (50, 0),
+            (60, 130),
+            (110, 160),
+            (140, 210),
+        ] {
+            assert_eq!(
+                tracker.observe(start + Duration::from_millis(ms), delay),
+                None
+            );
+        }
+        assert_eq!(
+            tracker.observe(start + Duration::from_millis(150), 250),
+            Some(CongestionReport::Congested(250))
+        );
+    }
 
     #[test]
     fn steady_delay_and_clock_offset_never_report() {
@@ -523,6 +553,17 @@ mod tests {
     #[test]
     fn with_the_guard_latency_stays_bounded_and_recovers() {
         let r = simulate(true);
+        println!(
+            "p95={} max={} tail={} reports={} video={}",
+            r.congested_p95,
+            r.max_delay,
+            r.tail_max,
+            r.reports,
+            r.delays
+                .iter()
+                .filter(|(t, _)| (7000..25000).contains(t))
+                .count()
+        );
         assert!(r.reports > 0);
         assert!(
             r.congested_p95 < 900,
