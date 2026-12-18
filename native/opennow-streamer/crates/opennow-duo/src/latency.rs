@@ -161,14 +161,7 @@ impl ArrivalDelayTracker {
             return None;
         }
         let since = *self.above_since.get_or_insert(now);
-        // Keep the jitter filter for moderate excursions. At twice the queue
-        // threshold, use half the observation window to limit overshoot.
-        let sustain = if excess >= 2 * EXCESS_THRESHOLD_MS {
-            SUSTAIN / 2
-        } else {
-            SUSTAIN
-        };
-        if now.duration_since(since) < sustain {
+        if now.duration_since(since) < SUSTAIN {
             return None;
         }
         self.above_since = None;
@@ -270,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn severe_queue_gets_early_feedback() {
+    fn severe_queue_still_requires_sustained_samples() {
         let mut tracker = ArrivalDelayTracker::new();
         let start = Instant::now();
         for (ms, delay) in [
@@ -288,7 +281,11 @@ mod tests {
         }
         assert_eq!(
             tracker.observe(start + Duration::from_millis(150), 250),
-            Some(CongestionReport::Congested(250))
+            None
+        );
+        assert_eq!(
+            tracker.observe(start + Duration::from_millis(210), 310),
+            Some(CongestionReport::Congested(310))
         );
     }
 

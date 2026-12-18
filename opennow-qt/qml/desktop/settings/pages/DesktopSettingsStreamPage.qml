@@ -45,6 +45,16 @@ Column {
             }
         }
         DesktopSettingsRow {
+            width: parent.width; paperStyle: true; glyph: "wave"; title: qsTr("Límite temporal Duo")
+            description: qsTr("Para los próximos inicios de GFN hasta cerrar la app. Menor calidad con menos tráfico.")
+            DesktopSettingsSegmented {
+                options: [{label:qsTr("Normal"),value:0},{label:"15 Mbps",value:15},{label:"8 Mbps",value:8}]
+                optionWidth: 76
+                selectedIndex: options.findIndex(item => item.value === ShellStore.duoLimitMbps)
+                onSelected: (index,item) => ShellStore.duoLimitMbps = Number(item.value)
+            }
+        }
+        DesktopSettingsRow {
             objectName: "codecSettingsRow"
             width: parent.width; paperStyle: true; glyph: "chip"; title: qsTr("Codec")
             description: ShellStore.streamerDetectionMessage

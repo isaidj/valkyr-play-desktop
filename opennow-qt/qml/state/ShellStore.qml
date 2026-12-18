@@ -112,6 +112,13 @@ QtObject {
         decoderBackend: String(root.streamer && root.streamer.mediaBackend || "")
     }
 
+    // In-memory only. Never raise an existing lower cap.
+    property int duoLimitMbps: 0
+    function duoLaunchSettings(base) {
+        if (duoLimitMbps <= 0 || Number(base.maxBitrateMbps || 75) <= duoLimitMbps)
+            return base
+        return Object.assign({}, base, {maxBitrateMbps: duoLimitMbps})
+    }
     property alias settings: settingsOwner.settings
     readonly property string selectedRegion: settingsOwner.selectedRegion
     readonly property string selectedRegionName: {
@@ -4721,7 +4728,7 @@ QtObject {
                     return
                 }
                 root.activeSession = result.session
-                const preparedSettings = result.context.settings || ({})
+                const preparedSettings = root.duoLaunchSettings(result.context.settings || ({}))
                 const initialMicrophoneEnabled = root.prepareMicrophoneStart(
                     root.activeSession.sessionId, preparedSettings.microphoneMode)
                 root.runtimeStreamProfile = {
@@ -4738,7 +4745,7 @@ QtObject {
                     outputFps: root.runtimeStreamProfile.fps
                 }))
                 root.streamerStartRequestId = root.sendNativeCommand("start", {
-                    context: result.context,
+                    context: Object.assign({}, result.context, {settings: preparedSettings}),
                     microphoneEnabled: initialMicrophoneEnabled
                 }, "start")
                 if (root.streamerStartRequestId === "")
