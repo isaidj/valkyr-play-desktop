@@ -256,6 +256,7 @@ impl MediaWindow {
         json!({
             "fps": (self.video_frames as f64 / secs * 10.0).round() / 10.0,
             "videoMbps": (self.video_bytes as f64 * 8.0 / secs / 1e5).round() / 10.0,
+            "videoKbps": (self.video_bytes as f64 * 8.0 / secs / 1000.0).round() as u64,
             "videoFrames": self.video_frames,
             "keyframes": self.keyframes,
             "videoSkipped": self.video_skipped,

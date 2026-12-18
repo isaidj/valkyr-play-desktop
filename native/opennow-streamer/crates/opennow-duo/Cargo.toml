@@ -13,3 +13,6 @@ serde_json.workspace = true
 tungstenite.workspace = true
 opennow-media-types = { path = "../opennow-media-types" }
 opennow-streamer-protocol = { path = "../opennow-streamer-protocol" }
+
+[build-dependencies]
+cc = "1"

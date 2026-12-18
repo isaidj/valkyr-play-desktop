@@ -568,6 +568,21 @@ impl ValkyrDuoRtcHost {
         }
     }
 
+    /// Check the first H264 payload, which is what resolve_video_pt will select.
+    pub fn supports_duo_baseline(&mut self) -> bool {
+        let Some(writer) = self.rtc.writer(self.video_mid) else {
+            return false;
+        };
+        for p in writer.payload_params() {
+            let spec = p.spec();
+            if spec.codec == Codec::H264 {
+                return spec.format.packetization_mode == Some(1)
+                    && matches!(spec.format.profile_level_id, Some(0x42001f | 0x42e01f));
+            }
+        }
+        false
+    }
+
     fn resolve_video_pt(&mut self, codec: DuoMediaCodec) -> Option<Pt> {
         if let Some((cached_codec, pt)) = self.video_pt
             && cached_codec == codec

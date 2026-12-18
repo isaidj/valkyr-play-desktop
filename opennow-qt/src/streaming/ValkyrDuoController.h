@@ -28,6 +28,8 @@ class ValkyrDuoController final : public QObject
     Q_PROPERTY(QString turn READ turn NOTIFY stateChanged)
     Q_PROPERTY(QString hostChar READ hostChar NOTIFY stateChanged)
     Q_PROPERTY(QString guestChar READ guestChar NOTIFY stateChanged)
+    Q_PROPERTY(QVariantMap quality MEMBER m_quality NOTIFY stateChanged)
+    Q_PROPERTY(int guestRate MEMBER m_guestRate NOTIFY guestHealthChanged)
     Q_PROPERTY(QString videoMode READ videoMode NOTIFY stateChanged)
     Q_PROPERTY(bool allowGuestKbMouse READ allowGuestKbMouse NOTIFY stateChanged)
     Q_PROPERTY(int rttMs READ rttMs NOTIFY rttChanged)
@@ -158,6 +160,7 @@ public:
     Q_INVOKABLE bool reclaimControl();
     Q_INVOKABLE bool setCharacters(const QString &hostChar, const QString &guestChar);
     Q_INVOKABLE bool setAllowGuestKbMouse(bool allow);
+    Q_INVOKABLE bool setAdaptive(bool enabled);
     Q_INVOKABLE bool setVideoMode(const QString &videoMode);
     Q_INVOKABLE bool respondControlRequest(bool accepted);
     Q_INVOKABLE bool sendLaserPing(double x, double y);
@@ -299,6 +302,8 @@ private:
     bool m_guestPendingRequest = false;
     QString m_guestTransportPath = QStringLiteral("wss");
     QVariantMap m_guestHealth;
+    QVariantMap m_quality;
+    int m_guestRate = 0;
     int m_guestRttMs = -1;
     bool m_diceOpen = false;
     QString m_diceRole;

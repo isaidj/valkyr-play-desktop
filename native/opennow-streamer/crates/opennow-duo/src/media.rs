@@ -46,6 +46,10 @@ pub trait GuestMediaRuntime: Send + Sync {
 pub trait GuestMediaSession: Send {
     /// Video frames and Opus audio packets, in arrival order.
     fn push(&self, frame: EncodedFrame);
+    /// Called for an in-room change of codec or parameter sets, never on handoff.
+    fn reconfigure(self: Box<Self>) {
+        self.stop();
+    }
     fn stop(self: Box<Self>);
 }
 

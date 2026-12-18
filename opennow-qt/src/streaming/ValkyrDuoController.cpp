@@ -436,6 +436,13 @@ bool ValkyrDuoController::setAllowGuestKbMouse(bool allow)
     });
 }
 
+bool ValkyrDuoController::setAdaptive(bool enabled)
+{
+    return m_active && sendDuoCommand(QJsonObject{
+        {u"action"_s, u"set-adaptive"_s}, {u"enabled"_s, enabled}
+    });
+}
+
 bool ValkyrDuoController::setVideoMode(const QString &videoMode)
 {
     const auto normalized = (videoMode == u"controller_only"_s)
@@ -687,6 +694,7 @@ void ValkyrDuoController::handleStreamerResponse(const QJsonObject &response)
         m_transportMode = data.value(u"transportMode"_s).toString(u"lan"_s);
         emit stateChanged();
     } else if (type == u"valkyr-duo-stopped"_s) {
+        m_quality.clear();
         m_active = false;
         m_guestConnected = false;
         m_qrRows.clear();
@@ -716,6 +724,11 @@ void ValkyrDuoController::handleStreamerResponse(const QJsonObject &response)
 void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
 {
     const auto kind = event.value(u"event"_s).toString();
+    if (kind == u"quality"_s) {
+        m_guestRate = event.value(u"adapted"_s).toBool() ? event.value(u"kbps"_s).toInt() : 0;
+        emit guestHealthChanged();
+        return;
+    }
     if (kind == u"health"_s) {
         m_guestHealth = event.toVariantMap();
         emit guestHealthChanged();
@@ -728,7 +741,8 @@ void ValkyrDuoController::handleGuestEvent(const QJsonObject &event)
         const auto resolvedRelay = event.value(u"relayUrl"_s).toString().trimmed();
         rememberResolvedRelay(resolvedRelay);
         m_guestHostConnected = event.value(u"hostConnected"_s).toBool(false);
-        if (!m_guestHostConnected && !m_guestHealth.isEmpty()) {
+        if (!m_guestHostConnected && (!m_guestHealth.isEmpty() || m_guestRate)) {
+            m_guestRate = 0;
             m_guestHealth.clear();
             emit guestHealthChanged();
         }
@@ -845,10 +859,16 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         return;
 
     const auto kind = event.value(u"event"_s).toString();
+    if (kind == u"adaptive"_s) {
+        m_quality = event.toVariantMap();
+        emit stateChanged();
+        return;
+    }
     if (kind == u"status"_s) {
         const auto prevTurn = m_turn;
         const auto prevConnected = m_guestConnected;
         m_active = event.value(u"active"_s).toBool();
+        if (!m_active) m_quality.clear();
         m_roomCode = event.value(u"roomCode"_s).toString();
         m_inviteUrl = event.value(u"inviteUrl"_s).toString();
         m_transportMode = event.value(u"transportMode"_s).toString(u"lan"_s);

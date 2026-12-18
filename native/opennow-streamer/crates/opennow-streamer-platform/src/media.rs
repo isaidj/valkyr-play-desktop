@@ -1535,6 +1535,8 @@ impl MediaSession {
                                 queues: QueueLimits::default(),
                             },
                             move |frame| {
+                                // SAFETY: MetalFrame retains this immutable image across submit.
+                                unsafe { opennow_duo::encoder::submit(frame.pixel_buffer_ptr(), frame.presentation_time_ns()) };
                                 let Some(lease) = publisher.context() else {
                                     return false;
                                 };

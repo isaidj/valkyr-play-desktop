@@ -134,6 +134,8 @@ pub enum DuoHostCommand {
     /// The game's cursor as GFN sent it to the host (base64 of the cursor channel message), so the
     /// guest can draw it and switch between relative and absolute mouse like a normal stream.
     Cursor(String),
+    #[cfg(target_os = "macos")]
+    SetAdaptive(bool),
     SetVideoMode(String),
     RespondControlRequest {
         accepted: bool,
@@ -580,6 +582,8 @@ fn run_duo_host_loop(
     let mut last_watchdog_at = Instant::now();
     let mut keyframe_gate = KeyframeGate::new();
     let mut congestion = CongestionDrain::new();
+    #[cfg(target_os = "macos")]
+    let mut auto = crate::adaptive::Auto::default();
     let mut last_gamepad_seq: Option<u64> = None;
     let mut dice = DiceTable::new();
     // A dice result hands the turn through the same path as a UI "set-turn".
@@ -607,6 +611,8 @@ fn run_duo_host_loop(
                         &mut pending_turn,
                     );
                 }
+                #[cfg(target_os = "macos")]
+                Ok(DuoHostCommand::SetAdaptive(on)) => auto.enable(on),
                 Ok(DuoHostCommand::Stop) => break 'main,
                 Ok(DuoHostCommand::SetMode(new_mode)) => {
                     mode = new_mode;
@@ -744,8 +750,14 @@ fn run_duo_host_loop(
                         "webrtc".to_owned()
                     };
                     if video_mode == "controller_only" {
+                        #[cfg(target_os = "macos")]
+                        auto.reset();
+                        congestion.reset();
                         rtc_host = None;
                     } else if guest_connected && rtc_host.is_none() {
+                        #[cfg(target_os = "macos")]
+                        auto.reset();
+                        congestion.reset();
                         start_webrtc_offer(is_lan, signaling, &mut rtc_host);
                     }
                     let msg = build_state_msg(
@@ -859,6 +871,9 @@ fn run_duo_host_loop(
                         &mut pending_turn,
                     );
                     turn = DuoTurn::Host;
+                    #[cfg(target_os = "macos")]
+                    auto.reset();
+                    congestion.reset();
                     rtc_host = None;
                     for rel in arbiter.set_guest_connected(false) {
                         submit_input(rel);
@@ -929,6 +944,9 @@ fn run_duo_host_loop(
                         signaling.send_json(&json!({ "type": "cursor", "data": cursor }));
                     }
                     if video_mode == "webrtc" {
+                        #[cfg(target_os = "macos")]
+                        auto.reset();
+                        congestion.reset();
                         start_webrtc_offer(is_lan, signaling, &mut rtc_host);
                     }
                     emit_status(
@@ -980,6 +998,9 @@ fn run_duo_host_loop(
                             signaling.send_json(&json!({ "type": "cursor", "data": cursor }));
                         }
                         if video_mode == "webrtc" {
+                            #[cfg(target_os = "macos")]
+                            auto.reset();
+                            congestion.reset();
                             start_webrtc_offer(is_lan, signaling, &mut rtc_host);
                         }
                         emit_status(
@@ -1024,6 +1045,9 @@ fn run_duo_host_loop(
                             signaling.send_json(&json!({ "type": "cursor", "data": cursor }));
                         }
                         if video_mode == "webrtc" {
+                            #[cfg(target_os = "macos")]
+                            auto.reset();
+                            congestion.reset();
                             start_webrtc_offer(is_lan, signaling, &mut rtc_host);
                         }
                         emit_status(
@@ -1052,6 +1076,9 @@ fn run_duo_host_loop(
                         &mut pending_turn,
                     );
                     turn = DuoTurn::Host;
+                    #[cfg(target_os = "macos")]
+                    auto.reset();
+                    congestion.reset();
                     rtc_host = None;
                     for rel in arbiter.set_guest_connected(false) {
                         submit_input(rel);
@@ -1087,12 +1114,19 @@ fn run_duo_host_loop(
                     }
                 }
                 "keyframe_request" => {
+                    #[cfg(target_os = "macos")]
+                    if auto.adapted() {
+                        auto.refresh();
+                        continue;
+                    }
                     if let Some(rtc) = rtc_host.as_mut() {
                         rtc.request_next_keyframe();
                     }
                     duo_tap::request_keyframe();
                 }
                 CONGESTION_MESSAGE_TYPE => {
+                    #[cfg(target_os = "macos")]
+                    auto.report(&msg);
                     apply_congestion_report(&msg, &mut congestion, &emit_event);
                 }
                 DICE_MESSAGE_TYPE => {
@@ -1133,21 +1167,37 @@ fn run_duo_host_loop(
         if let Some(rtc) = rtc_host.as_mut() {
             // A frame was dropped or arrived incomplete: hold video until the next keyframe so the
             // guest never decodes on top of missing references (the "melting blocks" corruption).
-            if duo_tap::take_resync_request() {
+            #[cfg(target_os = "macos")]
+            let adapted = auto.adapted();
+            #[cfg(not(target_os = "macos"))]
+            let adapted = false;
+            if duo_tap::take_resync_request() && !adapted {
                 rtc.request_next_keyframe();
             }
-            if keyframe_gate.retry_if_stalled(Instant::now(), rtc.is_waiting_for_keyframe()) {
+            if !adapted
+                && keyframe_gate.retry_if_stalled(Instant::now(), rtc.is_waiting_for_keyframe())
+            {
                 duo_tap::request_keyframe();
             }
             // The guest's path is queueing: hold video back until the queue empties, then
             // restart on a keyframe (the skipped frames were references).
             let media_now = Instant::now();
             if congestion.take_resume(media_now) {
+                #[cfg(target_os = "macos")]
+                auto.refresh();
                 rtc.request_next_keyframe();
-                duo_tap::request_keyframe();
+                if !adapted {
+                    duo_tap::request_keyframe();
+                }
             }
             let hold_video = congestion.is_draining(media_now);
+            #[cfg(target_os = "macos")]
+            auto.poll(rtc, hold_video, &mut media_window);
             for frame in media_sub.drain_pending() {
+                #[cfg(target_os = "macos")]
+                if !(hold_video && frame.is_video()) && !auto.original(&frame, rtc) {
+                    continue;
+                }
                 if hold_video && frame.is_video() {
                     media_window.video_skipped += 1;
                     continue;
@@ -1194,9 +1244,17 @@ fn run_duo_host_loop(
                         );
                     }
                     DuoRtcEvent::IceDisconnected => {
+                        #[cfg(target_os = "macos")]
+                        auto.reset();
+                        congestion.reset();
                         status_dirty = true;
                     }
                     DuoRtcEvent::KeyframeRequested => {
+                        #[cfg(target_os = "macos")]
+                        if auto.adapted() {
+                            auto.refresh();
+                            continue;
+                        }
                         if keyframe_gate.request(Instant::now()) {
                             duo_tap::request_keyframe();
                         }
@@ -1226,10 +1284,14 @@ fn run_duo_host_loop(
                 if let Ok(msg) = serde_json::from_str::<Value>(&txt) {
                     if msg.get("type").and_then(Value::as_str) == Some(CONGESTION_MESSAGE_TYPE) {
                         session_log.write("guest-congestion", json!({ "report": msg }));
+                        #[cfg(target_os = "macos")]
+                        auto.report(&msg);
                         apply_congestion_report(&msg, &mut congestion, &emit_event);
                         continue;
                     }
                     if msg.get("type").and_then(Value::as_str) == Some(GUEST_STATS_MESSAGE_TYPE) {
+                        #[cfg(target_os = "macos")]
+                        auto.stats(&msg);
                         session_log.write("guest-stats", json!({ "guest": msg }));
                         continue;
                     }
@@ -1280,6 +1342,16 @@ fn run_duo_host_loop(
             let _ = media_sub.drain_pending();
         }
 
+        #[cfg(target_os = "macos")]
+        if let Some(status) = auto.status() {
+            if let Some(rtc) = rtc_host.as_mut() {
+                rtc.send_text(
+                    &json!({"type":"duo_quality","state":status["state"],"kbps":status["kbps"]})
+                        .to_string(),
+                );
+            }
+            emit_event(status);
+        }
         // 4. Watchdog & periodic RTT ping
         let now = Instant::now();
         if session_log.is_enabled() && now.duration_since(last_stats_at) >= Duration::from_secs(2) {

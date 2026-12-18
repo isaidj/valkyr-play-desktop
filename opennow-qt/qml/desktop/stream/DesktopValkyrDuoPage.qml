@@ -59,7 +59,7 @@ FocusScope {
     readonly property var navItems: [backBtn, acceptRequestRow, declineRequestRow, turnRow, passStreamRow, diceRow, laserRow,
         avatarButton, hostNameField, createRow, internetButton, lanButton, relayField,
         relayModeButton, copilotModeButton, player2ModeButton,
-        copyInviteRow, copyLinkRow, copyCodeRow, videoRow, kbmRow, closeRoomRow]
+        copyInviteRow, copyLinkRow, copyCodeRow, videoRow, autoRow, kbmRow, closeRoomRow]
 
     function focusFirst() {
         const target = root.requestPending ? acceptRequestRow
@@ -624,6 +624,25 @@ FocusScope {
                 switchVisible: true
                 switchOn: root.duo.videoMode === "webrtc"
                 onClicked: root.duo.setVideoMode(root.duo.videoMode === "webrtc" ? "controller_only" : "webrtc")
+            }
+            DuoMenuRow {
+                id: autoRow
+                visible: Qt.platform.os === "osx" && root.duo.active && root.duo.videoMode === "webrtc"
+                readonly property var info: root.duo.quality || ({})
+                glyph: "video"
+                switchVisible: true
+                switchOn: Boolean(info.enabled)
+                title: switchOn ? qsTr("Invitado · Auto experimental") : qsTr("Invitado · Original")
+                subtitle: {
+                    if (info.state === "fallback") return qsTr("Original · codificador o formato no disponible")
+                    if (info.state === "returning") return qsTr("Volviendo al original…")
+                    if (!switchOn) return qsTr("Auto adapta solo la copia del invitado")
+                    if (info.state === "adapted") return qsTr("H.264 · objetivo %1 Mbps").arg((Number(info.kbps) / 1000).toFixed(1))
+                    if (info.state === "warming") return qsTr("Preparando VideoToolbox…")
+                    if (info.state === "waiting") return qsTr("Original · esperando datos compatibles")
+                    return qsTr("Original · vigilando la red")
+                }
+                onClicked: root.duo.setAdaptive(!switchOn)
             }
             DuoMenuRow {
                 id: kbmRow

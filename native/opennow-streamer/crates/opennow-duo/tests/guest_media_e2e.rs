@@ -103,6 +103,17 @@ fn wait_for(what: &str, timeout: Duration, mut done: impl FnMut() -> bool) {
 
 #[test]
 fn media_and_input_share_a_local_duo_session() {
+    exercise(false)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs a hardware VideoToolbox encoder and exclusive use of the Duo tap"]
+fn adaptive_video_toolbox() {
+    exercise(true)
+}
+
+fn exercise(adaptive: bool) {
     let delivered: Arc<Mutex<Vec<(Instant, CapturedInput)>>> = Arc::default();
     let host_events: Arc<Mutex<Vec<Value>>> = Arc::default();
     let guest_events: Arc<Mutex<Vec<Value>>> = Arc::default();
@@ -200,6 +211,141 @@ fn media_and_input_share_a_local_duo_session() {
             .iter()
             .any(|e| e["transportPath"] == "p2p")
     });
+    #[cfg(target_os = "macos")]
+    if adaptive {
+        use opennow_duo::guest::DuoGuestCommand;
+        use serde_json::json;
+        let image = TestImage::new();
+        assert!(host.send_command(DuoHostCommand::SetAdaptive(true)));
+        let begin = Instant::now();
+        let mut enqueue = Vec::new();
+        let mut keys = Vec::new();
+        let mut published = Vec::new();
+        for tick in 0..1550u64 {
+            std::thread::sleep(
+                (begin + Duration::from_millis(tick * 20))
+                    .saturating_duration_since(Instant::now()),
+            );
+            // Feed explicit delay reports on the real control channel. All other
+            // telemetry, including the receive windows driving recovery, is live.
+            if [145, 150, 175, 180].contains(&tick) {
+                let excess = if tick == 150 || tick == 180 { 0 } else { 220 };
+                assert!(guest.send_command(DuoGuestCommand::StreamHandoff(
+                    json!({"type":"congestion","excessMs":excess})
+                )));
+            }
+            published.push(Instant::now());
+            publish(true, tick);
+            publish(false, tick);
+            let t = Instant::now();
+            unsafe { opennow_duo::encoder::submit(image.0, (tick + 50) * 20_000_000) };
+            enqueue.push(t.elapsed().as_nanos());
+            if tick % 10 == 5 {
+                keys.push(Instant::now());
+                input.push(CapturedInput::Key {
+                    virtual_key: 65,
+                    modifiers: 0,
+                    pressed: true,
+                });
+            }
+            if tick % 10 == 6 {
+                input.push(CapturedInput::Key {
+                    virtual_key: 65,
+                    modifiers: 0,
+                    pressed: false,
+                });
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        guest.stop();
+        host.stop();
+        let ev = host_events.lock().unwrap();
+        let states = ev
+            .iter()
+            .filter(|h| h["event"] == "adaptive")
+            .collect::<Vec<_>>();
+        for h in &states {
+            println!("STATE={h}")
+        }
+        let frames = probe.0.lock().unwrap();
+        let keys_received = delivered
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|(t, i)| {
+                matches!(i, CapturedInput::Key { pressed: true, .. }).then_some(*t)
+            })
+            .collect::<Vec<_>>();
+        println!(
+            "keys={} audio={} video={}",
+            keys_received.len(),
+            frames
+                .iter()
+                .filter(|(_, f)| matches!(f.codec, MediaCodec::Opus { .. }))
+                .count(),
+            frames
+                .iter()
+                .filter(|(_, f)| matches!(f.codec, MediaCodec::H264))
+                .count()
+        );
+        for h in guest_events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e["event"] == "health")
+        {
+            println!("HEALTH={h}")
+        }
+        assert!(states.iter().any(|h| h["state"] == "adapted"));
+        assert!(states.last().is_some_and(|h| h["state"] == "monitoring"));
+        assert_eq!(keys_received.len(), keys.len());
+        for (label, range) in [
+            ("original", 10..140),
+            ("adapted", 250..1100),
+            ("recovered", 1400..1530),
+        ] {
+            let mut v = Vec::new();
+            let mut a = Vec::new();
+            let mut key = Vec::new();
+            for (t, f) in frames.iter() {
+                let video = matches!(f.codec, MediaCodec::H264);
+                let tick = (f.timestamp / if video { 1800 } else { 960 }) as usize;
+                if range.contains(&tick) {
+                    let delta = t
+                        .checked_duration_since(published[tick])
+                        .unwrap()
+                        .as_micros();
+                    if video { v.push(delta) } else { a.push(delta) }
+                }
+            }
+            for (i, k) in keys.iter().enumerate() {
+                if range.contains(&(i * 10 + 5)) {
+                    key.push(keys_received[i].duration_since(*k).as_micros())
+                }
+            }
+            assert!(v.len() > range.len() * 8 / 10 && a.len() > range.len() * 8 / 10);
+            summarize(&format!("{label}_video"), v);
+            summarize(&format!("{label}_audio"), a);
+            summarize(&format!("{label}_input"), key);
+            summarize(
+                &format!("{label}_submit"),
+                enqueue[range].iter().map(|n| n / 1000).collect(),
+            );
+        }
+        let video = frames
+            .iter()
+            .filter(|(_, f)| matches!(f.codec, MediaCodec::H264))
+            .collect::<Vec<_>>();
+        assert!(
+            video
+                .windows(2)
+                .all(|w| w[1].1.timestamp > w[0].1.timestamp)
+        );
+        assert!(video.iter().any(|(_, f)| !f.keyframe));
+        assert!(video.last().unwrap().1.keyframe);
+        return;
+    }
+    assert!(!adaptive);
     let start = Instant::now();
     let mut keys = Vec::new();
     let mut sent = [Vec::new(), Vec::new()];
@@ -368,4 +514,60 @@ fn media_and_input_share_a_local_duo_session() {
         assert!((1..100).contains(&last[field].as_u64().unwrap()));
     }
     assert!(health.iter().any(|h| h["inputBatch"].as_u64().unwrap() > 0));
+}
+
+#[cfg(target_os = "macos")]
+struct TestImage(*mut std::ffi::c_void);
+#[cfg(target_os = "macos")]
+impl TestImage {
+    fn new() -> Self {
+        use std::ffi::c_void;
+        unsafe extern "C" {
+            fn CVPixelBufferCreate(
+                a: *const c_void,
+                w: usize,
+                h: usize,
+                fmt: u32,
+                attrs: *const c_void,
+                out: *mut *mut c_void,
+            ) -> i32;
+            fn CVPixelBufferLockBaseAddress(p: *mut c_void, flags: u64) -> i32;
+            fn CVPixelBufferUnlockBaseAddress(p: *mut c_void, flags: u64) -> i32;
+            fn CVPixelBufferGetBaseAddressOfPlane(p: *mut c_void, i: usize) -> *mut u8;
+            fn CVPixelBufferGetBytesPerRowOfPlane(p: *mut c_void, i: usize) -> usize;
+        }
+        let mut p = std::ptr::null_mut();
+        unsafe {
+            assert_eq!(
+                CVPixelBufferCreate(
+                    std::ptr::null(),
+                    1920,
+                    1080,
+                    u32::from_be_bytes(*b"420v"),
+                    std::ptr::null(),
+                    &mut p
+                ),
+                0
+            );
+            assert_eq!(CVPixelBufferLockBaseAddress(p, 0), 0);
+            for i in 0..2 {
+                std::ptr::write_bytes(
+                    CVPixelBufferGetBaseAddressOfPlane(p, i),
+                    if i == 0 { 16 } else { 128 },
+                    CVPixelBufferGetBytesPerRowOfPlane(p, i) * (1080 >> i),
+                );
+            }
+            assert_eq!(CVPixelBufferUnlockBaseAddress(p, 0), 0);
+        }
+        Self(p)
+    }
+}
+#[cfg(target_os = "macos")]
+impl Drop for TestImage {
+    fn drop(&mut self) {
+        unsafe extern "C" {
+            fn CFRelease(p: *mut std::ffi::c_void);
+        }
+        unsafe { CFRelease(self.0) }
+    }
 }

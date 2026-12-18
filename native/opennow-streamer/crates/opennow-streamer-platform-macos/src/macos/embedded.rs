@@ -354,6 +354,11 @@ pub struct MetalFrame {
 }
 
 impl MetalFrame {
+    /// Borrowed immutable CVPixelBuffer, valid while this frame is alive.
+    pub fn pixel_buffer_ptr(&self) -> *mut c_void {
+        std::ptr::from_ref(&*self.frame.image).cast_mut().cast()
+    }
+
     pub fn width(&self) -> u32 {
         u32::try_from(CVPixelBufferGetWidthOfPlane(&self.frame.image, 0)).unwrap_or(0)
     }

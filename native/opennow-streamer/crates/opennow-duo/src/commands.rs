@@ -146,6 +146,12 @@ pub fn handle_host_command(duo: &mut ValkyrDuoHostManager, raw: &Value) -> Value
             let ok = duo.send_command(DuoHostCommand::SetAllowGuestKbMouse(allow));
             duo_reply(id, "valkyr-duo-updated", json!({ "ok": ok }))
         }
+        #[cfg(target_os = "macos")]
+        "set-adaptive" => {
+            let on = raw.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+            let ok = duo.send_command(DuoHostCommand::SetAdaptive(on));
+            duo_reply(id, "valkyr-duo-updated", json!({"ok":ok}))
+        }
         "set-video-mode" => {
             let vm = raw
                 .get("videoMode")

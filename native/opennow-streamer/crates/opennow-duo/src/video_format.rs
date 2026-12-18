@@ -50,7 +50,7 @@ pub fn probe(codec: GuestVideoCodec, annex_b: &[u8]) -> Option<GuestVideoFormat>
     }
 }
 
-fn nal_units(data: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub(crate) fn nal_units(data: &[u8]) -> impl Iterator<Item = &[u8]> {
     let mut starts = Vec::new();
     let mut i = 0;
     while i + 3 <= data.len() {

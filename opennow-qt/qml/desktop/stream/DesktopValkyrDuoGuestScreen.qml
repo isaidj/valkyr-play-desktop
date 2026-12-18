@@ -1145,7 +1145,7 @@ FocusScope {
                     qsTr("Ruta: %1").arg(String(root.duo.guestTransportPath || "").toUpperCase()),
                     root.health.peak === undefined ? "" : qsTr("Pico de cola %1 ms · lote de entrada %2").arg(root.health.peak).arg(root.health.inputBatch),
                     root.health.videoGap || root.health.audioGap ? qsTr("Intervalo máx. vídeo/audio %1/%2 ms").arg(root.health.videoGap).arg(root.health.audioGap) : "",
-                    root.health.advise ? qsTr("Próxima sesión · pide bajar a 15 Mbps si supera 15") : "",
+                    root.duo.guestRate > 0 ? qsTr("Auto · objetivo %1 Mbps").arg((root.duo.guestRate / 1000).toFixed(1)) : root.health.advise ? qsTr("Red saturada · comprueba Auto en el Mac anfitrión") : "",
                     qsTr("Modo: %1 · turno: %2").arg(root.duo.guestMode).arg(root.duo.guestTurn),
                     qsTr("Video: %1").arg(root.duo.guestControllerOnly ? qsTr("solo mando")
                         : root.duo.guestHasVideo ? qsTr("recibiendo") : qsTr("esperando")),

@@ -144,6 +144,7 @@ impl DuoMediaSubscription {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             queue.clear();
         }
+        hub.resync_requested.store(false, Ordering::Release);
         hub.active.store(true, Ordering::Release);
         hub.keyframe_requested.store(true, Ordering::Release);
         Self { _private: () }

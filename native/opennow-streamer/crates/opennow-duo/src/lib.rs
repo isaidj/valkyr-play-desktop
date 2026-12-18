@@ -4,8 +4,12 @@
 //! `tap` carries encoded frames from the GFN session to the Duo host; `arbiter` decides whose
 //! input reaches the game.
 
+#[cfg(target_os = "macos")]
+mod adaptive;
 pub mod arbiter;
 pub mod commands;
+#[cfg(target_os = "macos")]
+pub mod encoder;
 pub mod dice;
 pub mod guest;
 pub mod handoff;

@@ -786,6 +786,7 @@ fn run_duo_guest_loop(
     let mut pending_ice: Vec<String> = Vec::new();
     let mut media_session: Option<Box<dyn GuestMediaSession>> = None;
     let mut media_codec_active: Option<GuestVideoCodec> = None;
+    let mut last_sps: Option<Vec<u8>> = None;
     let mut media_format_active: Option<GuestVideoFormat> = None;
     let mut stream_format = GuestVideoFormat::default();
     let mut media_fb_rx: Option<Receiver<GuestMediaFeedback>> = None;
@@ -953,13 +954,35 @@ fn run_duo_guest_loop(
                                 {
                                     stream_format = format;
                                 }
-                                let format_changed = media_format_active.is_some()
-                                    && media_format_active != Some(stream_format)
-                                    && frame.keyframe;
+                                // A new SPS can change dimensions without changing bit depth.
+                                let mut new_sps = false;
+                                if frame.keyframe {
+                                    if media_codec_active != Some(target_video_codec) {
+                                        stream_format = crate::video_format::probe(
+                                            target_video_codec,
+                                            &frame.data,
+                                        )
+                                        .unwrap_or_default();
+                                        last_sps = None;
+                                    }
+                                    if target_video_codec == GuestVideoCodec::H264
+                                        && let Some(sps) =
+                                            crate::video_format::nal_units(&frame.data).find(|n| {
+                                                !n.is_empty() && n[0] & 31 == 7 && n.len() <= 4096
+                                            })
+                                    {
+                                        new_sps = last_sps.as_deref().is_some_and(|old| old != sps);
+                                        last_sps = Some(sps.to_vec());
+                                    }
+                                }
+                                let format_changed = new_sps
+                                    || media_format_active.is_some()
+                                        && media_format_active != Some(stream_format)
+                                        && frame.keyframe;
                                 if media_codec_active != Some(target_video_codec) || format_changed
                                 {
                                     if let Some(old) = media_session.take() {
-                                        old.stop();
+                                        old.reconfigure();
                                     }
                                     media_codec_active = None;
                                     media_format_active = None;
@@ -1095,6 +1118,7 @@ fn run_duo_guest_loop(
             // The host logs it too, so its file has both sides on one clock. Old hosts ignore it.
             if let Some(obj) = sample.as_object_mut() {
                 obj.insert("type".into(), json!(GUEST_STATS_MESSAGE_TYPE));
+                obj.insert("adaptiveH264".into(), json!(true));
                 obj.insert(
                     "guestT".into(),
                     json!(
@@ -1568,6 +1592,10 @@ fn handle_host_message(
             if let Some(ev) = crate::handoff::ui_event(msg, "valkyr-duo-guest-event") {
                 emit_event(ev);
             }
+        }
+        "duo_quality" => {
+            emit_event(json!({"type":"valkyr-duo-guest-event","event":"quality",
+            "adapted":msg["state"]=="adapted","kbps":msg["kbps"].as_u64().unwrap_or(0).min(6000)}));
         }
         "host_caps" => {
             if msg.get("inputChannel").and_then(Value::as_u64)
