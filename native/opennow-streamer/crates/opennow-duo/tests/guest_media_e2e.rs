@@ -257,9 +257,12 @@ fn exercise(adaptive: bool) {
             }
         }
         std::thread::sleep(Duration::from_millis(100));
+        // Disconnection can enqueue a new "waiting" state. Check recovery
+        // while the session is still live, independently of teardown order.
+        let ev = host_events.lock().unwrap().clone();
+        let received = guest_events.lock().unwrap().clone();
         guest.stop();
         host.stop();
-        let ev = host_events.lock().unwrap();
         let states = ev
             .iter()
             .filter(|h| h["event"] == "adaptive")
@@ -288,14 +291,34 @@ fn exercise(adaptive: bool) {
                 .filter(|(_, f)| matches!(f.codec, MediaCodec::H264))
                 .count()
         );
-        for h in guest_events
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|e| e["event"] == "health")
-        {
+        for h in received.iter().filter(|e| e["event"] == "health") {
             println!("HEALTH={h}")
         }
+        let quality = received
+            .iter()
+            .filter(|e| e["event"] == "quality")
+            .collect::<Vec<_>>();
+        for event in &quality {
+            println!("QUALITY={event}");
+        }
+        assert!(quality.iter().any(|e| {
+            e["adapted"] == true
+                && e["kbps"]
+                    .as_u64()
+                    .is_some_and(|n| (1500..=6000).contains(&n))
+        }));
+        assert!(
+            quality
+                .last()
+                .is_some_and(|e| e["adapted"] == false && e["kbps"] == 0)
+        );
+        // SPS changes at both boundaries require a fresh H.264 runtime.
+        let starts = received
+            .iter()
+            .filter(|e| e["event"] == "media-ready")
+            .count();
+        println!("MEDIA_STARTS={starts}");
+        assert_eq!(starts, 3);
         assert!(states.iter().any(|h| h["state"] == "adapted"));
         assert!(states.last().is_some_and(|h| h["state"] == "monitoring"));
         assert_eq!(keys_received.len(), keys.len());
