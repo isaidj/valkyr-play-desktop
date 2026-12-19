@@ -1119,6 +1119,9 @@ fn run_duo_guest_loop(
             if let Some(obj) = sample.as_object_mut() {
                 obj.insert("type".into(), json!(GUEST_STATS_MESSAGE_TYPE));
                 obj.insert("adaptiveH264".into(), json!(true));
+                if let Some(stats) = media_session.as_ref().and_then(|s| s.decoder_stats()) {
+                    obj.insert("android".into(), stats);
+                }
                 obj.insert(
                     "guestT".into(),
                     json!(
