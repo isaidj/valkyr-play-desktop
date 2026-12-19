@@ -129,6 +129,7 @@ public:
     Q_INVOKABLE void resynchronizeInput();
     Q_INVOKABLE void togglePointerLock();
     /// Valkyr Duo guest: the host's game cursor, relayed (the guest has no GFN cursor channel).
+    Q_INVOKABLE void useGuestCursor() { m_guestCursor = true; updateLocalCursor(); }
     Q_INVOKABLE void applyRelayedCursor(const QByteArray &bytes) { applyRemoteCursor(bytes); }
 
     [[nodiscard]] static QRect aspectFitRect(const QSize &videoSize,
@@ -283,6 +284,7 @@ private:
     bool m_nativeWindowMoveLoop = false;
     std::unique_ptr<class WindowsWindowMoveLoop> m_windowsWindowMoveLoop;
     bool m_remoteCursorKnown = false;
+    bool m_guestCursor = false;
     bool m_serverCursorComposited = true;
     bool m_remoteCursorVisible = false;
     QCursor m_remoteCursor;

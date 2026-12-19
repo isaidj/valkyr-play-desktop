@@ -24,6 +24,7 @@ FocusScope {
     property bool showMenu: false
     property bool showStats: false
     readonly property var health: duo ? duo.guestHealth || ({}) : ({})
+    property var pendingCursor: null
     property bool pointerLockWanted: true
     readonly property bool kbmAllowed: Boolean(duo && duo.guestAllowKbMouse)
     readonly property bool overlayOpen: showMenu || confirmLeave
@@ -188,6 +189,7 @@ FocusScope {
             })
         }
         function onGuestStateChanged() {
+            if (!root.duo || !root.duo.guestActive) root.pendingCursor = null
             if (root.visible && root.duo) {
                 if (root.duo.guestInitialCode.length > 0 && codeField.text.trim().length === 0) {
                     codeField.text = root.duo.guestInitialCode
@@ -199,6 +201,7 @@ FocusScope {
         }
         function onGuestCursorReceived(bytes) {
             if (videoLoader.item) videoLoader.item.applyRelayedCursor(bytes)
+            else root.pendingCursor = bytes
         }
         function onLaserModeChanged() {
             if (root.visible && root.duo && root.duo.guestActive && !root.duo.laserMode) {
@@ -718,6 +721,11 @@ FocusScope {
                 onLocalShortcutRequested: action => root.applyGuestShortcut(action)
                 keyboardLayout: "en-US"
                 Component.onCompleted: {
+                    if (Qt.platform.os === "windows") useGuestCursor()
+                    if (root.pendingCursor !== null) {
+                        applyRelayedCursor(root.pendingCursor)
+                        root.pendingCursor = null
+                    }
                     forceActiveFocus()
                     resynchronizeInput()
                 }

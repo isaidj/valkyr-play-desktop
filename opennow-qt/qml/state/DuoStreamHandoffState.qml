@@ -165,7 +165,7 @@ QtObject {
     }
 
     function onPeerClaiming(message) {
-        if (!outgoing) {
+        if (!outgoing || message.handoffId !== handoffId) {
             log("claiming-ignored", {reason: "no-offer"})
             return
         }
@@ -324,9 +324,10 @@ QtObject {
             if (role === "guest" && op === "offer") handoff.acceptOffer(message)
             else if (role === "host" && op === "claiming") handoff.onPeerClaiming(message)
             else if (role === "host" && op === "request") {
-                if (!handoff.pass())
+                if (handoff.duo.streamOwner || !handoff.pass())
                     handoff.duo.showHandoffBanner(qsTr("Ahora no se puede pasar la transmisión."), "#F59E0B")
-            } else if (role === "host" && op === "failed" && handoff.outgoing) {
+            } else if (role === "host" && op === "failed" && handoff.outgoing
+                       && message.handoffId === handoff.handoffId) {
                 handoff.outgoing = null
                 offerTimer.stop()
                 handoff.phase = ""

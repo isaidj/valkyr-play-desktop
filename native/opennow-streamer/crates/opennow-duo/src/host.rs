@@ -1577,6 +1577,11 @@ fn handle_guest_control_message<F>(
                 submit_input(input);
             }
         }
+        crate::handoff::HANDOFF_MESSAGE_TYPE => {
+            if let Some(ev) = crate::handoff::ui_event(msg, "valkyr-duo-event") {
+                emit_event(ev);
+            }
+        }
         "request_control" => {
             let message = msg
                 .get("message")

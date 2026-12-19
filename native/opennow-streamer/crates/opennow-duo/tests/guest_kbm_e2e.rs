@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use opennow_duo::guest::{DuoGuestStartConfig, ValkyrDuoGuestManager};
+use opennow_duo::guest::{DuoGuestCommand, DuoGuestStartConfig, ValkyrDuoGuestManager};
 use opennow_duo::host::{DuoHostCommand, DuoStartConfig, ValkyrDuoHostManager};
 use opennow_duo::media::GuestInputSource;
 use opennow_duo::{DuoInputArbiter, DuoMode};
@@ -129,6 +129,16 @@ fn guest_keyboard_mouse_and_cursor_cross_a_real_duo_session() {
                 .any(|e| e["event"] == "cursor" && e["data"] == "AAE=")
         },
     );
+
+    // The host menu depends on receiving the desktop guest's capabilities.
+    let caps = serde_json::json!({"op":"caps","canHold":true,"platform":"windows"});
+    let wire = opennow_duo::handoff::wire_message(&caps).unwrap();
+    assert!(guest.send_command(DuoGuestCommand::StreamHandoff(wire)));
+    wait_for("desktop handoff capabilities", Duration::from_secs(3), || {
+        host_events.lock().unwrap().iter().any(|e| {
+            e["type"] == "valkyr-duo-event" && e["event"] == "stream-handoff" && e["data"] == caps
+        })
+    });
 
     // Press W and hold it longer than the 1.5 s watchdog, move/click/scroll meanwhile.
     input.push(CapturedInput::Key {

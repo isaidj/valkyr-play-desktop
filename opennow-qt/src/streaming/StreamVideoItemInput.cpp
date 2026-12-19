@@ -1,4 +1,5 @@
 #include "streaming/StreamVideoItem.h"
+#include "streaming/DuoCursorPolicy.h"
 
 #include "input/platform/WaylandPointerCapture.h"
 #include "input/platform/MacPointerCapture.h"
@@ -1177,7 +1178,7 @@ void StreamVideoItem::updateLocalCursor()
     }
     const bool manualAbsolute = m_usesMacPointerCapture ? !m_macPointerLockEnabled
                                                        : m_manualRelativeMouse == false;
-    if (m_relativeMouse || (m_serverCursorComposited && !manualAbsolute)) {
+    if (DuoCursorPolicy::hide(m_relativeMouse, m_serverCursorComposited, manualAbsolute, m_guestCursor)) {
         setCursor(Qt::BlankCursor);
         return;
     }

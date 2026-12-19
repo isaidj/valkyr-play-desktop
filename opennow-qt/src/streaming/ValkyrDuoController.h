@@ -314,6 +314,7 @@ private:
     // "Reconectar") keeps the owner flag and the owner's name.
     QString m_ownerRoom;
     bool m_sentGuestCaps = false;
+    QByteArray m_lastGameCursor;
     bool m_sentHostCaps = false;
     void setPeerCanHoldStream(bool value);
     void sendHandoffCaps(const QString &role);

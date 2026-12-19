@@ -211,6 +211,27 @@ fn exercise(adaptive: bool) {
             .iter()
             .any(|e| e["transportPath"] == "p2p")
     });
+    // Exercise both directions on the same WebRTC path used in desktop sessions.
+    for (from_guest, data) in [
+        (true, serde_json::json!({"op":"caps","canHold":true,"platform":"windows"})),
+        (false, serde_json::json!({"op":"offer","handoffId":"test","roomCode":"DUOTST","sessionId":"fixture"})),
+        (true, serde_json::json!({"op":"claiming","handoffId":"test"})),
+        (true, serde_json::json!({"op":"failed","handoffId":"test","reason":"busy"})),
+    ] {
+        let wire = opennow_duo::handoff::wire_message(&data).unwrap();
+        let events = if from_guest {
+            assert!(guest.send_command(opennow_duo::guest::DuoGuestCommand::StreamHandoff(wire)));
+            &host_events
+        } else {
+            assert!(host.send_command(DuoHostCommand::StreamHandoff(wire)));
+            &guest_events
+        };
+        wait_for("WebRTC handoff", Duration::from_secs(3), || {
+            events.lock().unwrap().iter().any(|e| {
+                e["event"] == "stream-handoff" && e["data"] == data
+            })
+        });
+    }
     #[cfg(target_os = "macos")]
     if adaptive {
         use opennow_duo::guest::DuoGuestCommand;

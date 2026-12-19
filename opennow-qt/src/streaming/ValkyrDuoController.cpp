@@ -91,11 +91,15 @@ void ValkyrDuoController::setRuntime(NativeStreamRuntime *runtime)
                          this, &ValkyrDuoController::handleStreamerEvent);
         QObject::connect(m_runtime, &NativeStreamRuntime::responseReceived,
                          this, &ValkyrDuoController::handleStreamerResponse);
+        QObject::connect(m_runtime, &NativeStreamRuntime::cursorStateReset, this,
+                         [this] { m_lastGameCursor.clear(); });
         // The game's cursor goes to the guest too, so it can draw it and use absolute mouse in
         // menus like a normal stream (the cursor is not part of the video).
         QObject::connect(m_runtime, &NativeStreamRuntime::cursorUpdated, this,
                          [this](const QByteArray &bytes) {
-            if (!m_active || bytes.size() < 2 || bytes.size() > 192 * 1024)
+            if (bytes.size() < 2 || bytes.size() > 192 * 1024) return;
+            m_lastGameCursor = bytes;
+            if (!m_active)
                 return;
             sendDuoCommand(QJsonObject{
                 {u"action"_s, u"cursor"_s},
@@ -900,6 +904,12 @@ void ValkyrDuoController::handleStreamerEvent(const QJsonObject &event)
         }
 
         if (!prevConnected && m_guestConnected) {
+            // Steam or the game may have set the cursor before the room was opened.
+            if (!m_lastGameCursor.isEmpty())
+                sendDuoCommand(QJsonObject{
+                    {u"action"_s, u"cursor"_s},
+                    {u"data"_s, QString::fromLatin1(m_lastGameCursor.toBase64())},
+                });
             showBanner(u"%1 se unió a Valkyr Duo"_s.arg(
                 m_guestName.isEmpty() ? u"Invitado"_s : m_guestName), u"#8B5CF6"_s);
         } else if (prevConnected && !m_guestConnected && m_active) {
